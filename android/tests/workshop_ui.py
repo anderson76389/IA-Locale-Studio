@@ -37,6 +37,18 @@ def tap(node):
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
 
+def confirm_dialog(label):
+    # Material may uppercase action labels. Match the native positive action
+    # and check its label before tapping, including destructive confirmations.
+    for _ in range(5):
+        nodes = view()
+        for text, node in nodes.items():
+            if node.get("resource-id") == "android:id/button1" and text.casefold() == label.casefold():
+                tap(node)
+                return
+    raise AssertionError(f"Confirmation {label} introuvable : {list(nodes)}")
+
+
 adb("install", sys.argv[1])
 launch = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{PACKAGE}/.MainActivity")
@@ -65,7 +77,7 @@ tap(view()["Choisir un modèle ▾"])
 tap(view()["Bibliothèque Hugging Face"])
 catalog = view()
 tap(next(node for text, node in catalog.items() if "SmolLM2-135M" in text))
-tap(view()["Télécharger"])
+confirm_dialog("Télécharger")
 until = time.monotonic() + 300
 while time.monotonic() < until:
     nodes = view()
@@ -172,6 +184,6 @@ item = view()["Print 42 in Python"]
 left, top, right, bottom = map(int, re.findall(r"\d+", item["bounds"]))
 x, y = str((left + right) // 2), str((top + bottom) // 2)
 adb("shell", "input", "swipe", x, y, x, y, "800")
-tap(view()["Supprimer"])
+confirm_dialog("Supprimer")
 assert "Aucune discussion dans cet atelier" in view()
 print("PASS : suppression de la discussion de test")
