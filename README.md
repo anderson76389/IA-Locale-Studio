@@ -1,27 +1,43 @@
 <div align="center">
-<img src="desktop/web/studio-icon.svg" width="72" alt="">
+
+<img src="desktop/web/studio-icon.svg" width="76" alt="">
 
 # IA Locale Studio
 
-Texte, Code, Image, Vidéo et Musique avec des modèles locaux.
+**Un studio personnel pour écrire, coder et créer avec des modèles locaux.**
 
-[**Télécharger la préversion pour Windows, Linux ou Android**](https://github.com/anderson76389/IA-Locale-Studio/releases/tag/preview-1d450a62995e) · [Toutes les releases](https://github.com/anderson76389/IA-Locale-Studio/releases)
+[**Télécharger pour Android, Windows ou Linux**](https://github.com/anderson76389/IA-Locale-Studio/releases) · [Guide Android](android/README.md) · [Guide PC](desktop/README.md)
 
 </div>
 
-| Plateforme | Téléchargement | Premier lancement |
+## Installation
+
+Ouvre la préversion la plus récente dans **Releases**, puis déplie **Assets**.
+
+| Appareil | Fichier à choisir | Premier lancement |
 | --- | --- | --- |
-| Windows x64 | [Télécharger le .exe](https://github.com/anderson76389/IA-Locale-Studio/releases/download/preview-1d450a62995e/IA-Locale-Studio.exe) | Place l’exécutable dans un dossier dédié et ouvre-le. |
-| Linux x64 | [Télécharger le binaire](https://github.com/anderson76389/IA-Locale-Studio/releases/download/preview-1d450a62995e/IA-Locale-Studio-Linux) | Lance `chmod +x IA-Locale-Studio-Linux`, puis `./IA-Locale-Studio-Linux`. |
-| Android 8+ · ARM64 ou x86-64 | [Télécharger l’APK](https://github.com/anderson76389/IA-Locale-Studio/releases/download/preview-1d450a62995e/IA-Locale-Studio.apk) | Installe l’APK, puis importe un modèle GGUF. |
+| Android 8+ · ARM64 ou x86-64 | `IA-Locale-Studio.apk` | Ouvre **Choisir un modèle → Bibliothèque Hugging Face**, puis télécharge un modèle. Tu peux aussi importer ton propre GGUF. |
+| Windows x64 | `IA-Locale-Studio.exe` | Place le fichier dans un dossier dédié et lance-le. Le Studio s’ouvre dans ton navigateur. |
+| Linux x64 | `IA-Locale-Studio-Linux` | Exécute `chmod +x IA-Locale-Studio-Linux`, puis `./IA-Locale-Studio-Linux`. |
 
-<div align="center">
-<img src="docs/interface-pc.jpg" alt="Atelier Texte dans le navigateur sur PC" width="72%">
-<img src="docs/atelier-video-mobile.jpg" alt="Atelier Vidéo dans le navigateur en affichage mobile" width="22%">
-</div>
+## Les cinq ateliers
 
-**Sur PC**, le Studio s’ouvre dans ton navigateur. Installe Ollama pour Texte et Code, ou ComfyUI avec un modèle et un workflow compatibles pour Image, Vidéo et Musique. Sous Linux, `./IA-Locale-Studio-Linux --install-launcher` ajoute l’icône au menu des applications. [Guide Windows et Linux](desktop/README.md)
+| Atelier | Sur téléphone | Sur PC |
+| --- | --- | --- |
+| Texte | Conversation avec un GGUF local | Conversation avec Ollama |
+| Code | Écriture et explication de code | Assistance au code avec Ollama |
+| Image | Illustration vectorielle rendue en PNG, 768 × 768 | Workflow image ComfyUI |
+| Vidéo | Animation H.264 de trois secondes | Workflow vidéo ComfyUI |
+| Musique | Mélodie instrumentale exportable en WAV | Workflow audio ComfyUI |
 
-**Sur Android**, le moteur embarqué utilise le CPU et un GGUF local. Les ateliers produisent du texte, du code, des illustrations PNG, des animations MP4 de trois secondes et des mélodies WAV. Une signature de test peut empêcher la mise à jour d’un APK déjà installé. [Guide Android](android/README.md)
+**Sur Android**, le téléphone exécute le modèle sur son CPU. Le menu **☰** donne accès aux ateliers et à leur historique. Retrouve une discussion par son titre ou maintiens le doigt dessus pour la supprimer. La bibliothèque propose trois modèles pour démarrer. **Rechercher** permet aussi de parcourir les dépôts GGUF publics de Hugging Face et de choisir un fichier selon sa taille. Le téléchargement initial demande Internet. Un modèle installé fonctionne hors ligne.
 
-[Tests de cette préversion](https://github.com/anderson76389/IA-Locale-Studio/actions/runs/46171454377) · [Empreintes SHA-256](https://github.com/anderson76389/IA-Locale-Studio/releases/download/preview-1d450a62995e/SHA256SUMS.txt)
+**Sur PC**, installe Ollama ou ComfyUI avec les modèles correspondant aux ateliers que tu utilises. Le guide PC détaille la configuration de chaque moteur.
+
+<p align="center"><img src="docs/interface-pc.jpg" width="820" alt="Capture de l’atelier Texte dans le navigateur sur PC"></p>
+
+## Vérification des téléchargements
+
+Chaque release regroupe les trois exécutables et leur fichier `SHA256SUMS.txt`. Lorsque la clé Android de publication est absente, la préversion utilise une signature de test. Android peut alors refuser une mise à jour par-dessus une ancienne installation.
+
+[Consulter les tests Android, Windows et Linux](https://github.com/anderson76389/IA-Locale-Studio/actions/workflows/desktop.yml)
