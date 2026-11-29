@@ -54,29 +54,27 @@ expect_workshop("Texte")
 adb("shell", "input", "keyevent", "4")
 print("PASS : installation, démarrage et sélection native Texte → Code → Texte")
 
-# Exercise the same offline generation button as an installed user. The model is
-# provisioned before launch so this test can run unattended on a clean emulator.
-import pathlib
 import struct
-import urllib.request
 
-model = pathlib.Path("smollm2-media-test.gguf")
-url = ("https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/"
-       "09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf")
-urllib.request.urlretrieve(url, model)
-assert model.stat().st_size > 50000000
-adb("shell", "am", "force-stop", PACKAGE)
-adb("push", str(model), "/data/local/tmp/test.gguf")
+
 def private(*args):
     return adb("shell", "run-as", PACKAGE, *args)
-private("mkdir", "-p", "files/models", "shared_prefs")
-private("cp", "/data/local/tmp/test.gguf", "files/models/test.gguf")
-prefs = pathlib.Path("studio-test-preferences.xml")
-prefs.write_text('<map><string name="model">test.gguf</string></map>')
-adb("push", str(prefs), "/data/local/tmp/studio-test.xml")
-private("cp", "/data/local/tmp/studio-test.xml", "shared_prefs/MainActivity.xml")
-adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
-    "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{PACKAGE}/.MainActivity")
+
+
+tap(view()["Choisir un modèle ▾"])
+tap(view()["Bibliothèque Hugging Face"])
+catalog = view()
+tap(next(node for text, node in catalog.items() if "SmolLM2-135M" in text))
+tap(view()["Télécharger"])
+until = time.monotonic() + 300
+while time.monotonic() < until:
+    nodes = view()
+    if "SmolLM2-135M-Instruct ▾" in nodes:
+        break
+    time.sleep(1)
+else:
+    raise AssertionError(f"Installation du modèle : {view()}")
+print("PASS : téléchargement, vérification et sélection du GGUF dans le catalogue", flush=True)
 adb("shell","wm","size","1080x2400")
 adb("shell","wm","density","320")
 for category, ext in [("Image","png"),("Vidéo","mp4"),("Musique","wav")]:
@@ -168,3 +166,12 @@ adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
 restored = view()
 assert "Brouillon mobile" in restored and "Print 42 in Python" in restored, restored
 print("PASS : discussion et brouillon restaurés après arrêt du processus")
+
+tap(view()["☰"])
+item = view()["Print 42 in Python"]
+left, top, right, bottom = map(int, re.findall(r"\d+", item["bounds"]))
+x, y = str((left + right) // 2), str((top + bottom) // 2)
+adb("shell", "input", "swipe", x, y, x, y, "800")
+tap(view()["Supprimer"])
+assert "Aucune discussion dans cet atelier" in view()
+print("PASS : suppression de la discussion de test")

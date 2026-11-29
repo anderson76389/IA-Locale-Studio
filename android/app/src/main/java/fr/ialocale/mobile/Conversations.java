@@ -21,7 +21,10 @@ final class Conversations extends SQLiteOpenHelper {
     }
     ArrayList<String[]> list(String category) {
         ArrayList<String[]> rows=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT thread,prompt FROM turns WHERE category=? AND id IN (SELECT MIN(id) FROM turns GROUP BY thread) ORDER BY id DESC",new String[]{category})) {
+        String sql = "SELECT first.thread, first.prompt FROM turns first JOIN " +
+                "(SELECT thread, MIN(id) AS start_id, MAX(id) AS last_id FROM turns WHERE category=? GROUP BY thread) recent " +
+                "ON first.id=recent.start_id ORDER BY recent.last_id DESC";
+        try(Cursor c=getReadableDatabase().rawQuery(sql,new String[]{category})) {
             while(c.moveToNext())rows.add(new String[]{c.getString(0),c.getString(1)});
         }
         return rows;

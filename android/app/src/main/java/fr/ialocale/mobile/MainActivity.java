@@ -242,7 +242,7 @@ public final class MainActivity extends Activity {
         root.addView(messages);
         root.addView(output);
         pick=button("Importer un modèle GGUF",v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
-        download=button("Télécharger un modèle sur Hugging Face",v->{refreshNetwork();if(!online()){state.setText("Vous êtes hors ligne. Connectez-vous pour télécharger un modèle. Les modèles installés restent utilisables.");return;}try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://huggingface.co/models?library=gguf")));}catch(Exception e){state.setText("Aucun navigateur disponible.");}});
+        download = button("Bibliothèque Hugging Face", v -> showCatalog());
         Button attachment = button("＋", v -> {
             if (busy) return;
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -323,9 +323,104 @@ public final class MainActivity extends Activity {
         return layout;
     }
 
+    private void showCatalog() {
+        ModelCatalog[] entries = ModelCatalog.MODELS;
+        String[] labels = new String[entries.length];
+        for (int i = 0; i < entries.length; i++) labels[i] = entries[i].usage + "\n" + entries[i].label();
+        new android.app.AlertDialog.Builder(this).setTitle("Bibliothèque Hugging Face")
+            .setNeutralButton("Rechercher", (dialog, which) -> searchCatalog())
+            .setItems(labels, (dialog, index) -> {
+                ModelCatalog entry = entries[index];
+                confirmModel(entry);
+            }).setNegativeButton("Fermer", null).show();
+    }
+
+    private void confirmModel(ModelCatalog entry) {
+        new android.app.AlertDialog.Builder(this).setTitle(entry.name)
+                    .setMessage("GGUF · " + (entry.bytes >> 20) + " Mio. Le modèle sera enregistré sur cet appareil.")
+                    .setPositiveButton("Télécharger", (d, which) -> installModel(entry))
+                    .setNegativeButton("Annuler", null).show();
+    }
+
+    private void searchCatalog() {
+        EditText query = new EditText(this);
+        query.setSingleLine();
+        query.setHint("Nom d’un modèle ou d’un auteur");
+        new android.app.AlertDialog.Builder(this).setTitle("Recherche Hugging Face").setView(query)
+            .setNegativeButton("Annuler", null).setPositiveButton("Rechercher", (d, which) -> {
+                String term = query.getText().toString().trim();
+                if (!term.isEmpty()) loadCatalog(term, null);
+            }).show();
+    }
+
+    private void loadCatalog(String term, String repository) {
+        busy = true;
+        cancelled.set(false);
+        refresh();
+        state.setText("Recherche sur Hugging Face…");
+        worker.submit(() -> {
+            try {
+                if (repository == null) {
+                    String[] repos = HubSearch.repositories(term);
+                    runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        boolean stopped = cancelled.get();
+                        finishJob(stopped ? "Recherche annulée." : repos.length == 0 ? "Aucun dépôt GGUF trouvé." : "");
+                        if (!stopped && repos.length > 0) new android.app.AlertDialog.Builder(this)
+                            .setTitle("Dépôts GGUF").setItems(repos, (d, i) -> loadCatalog(term, repos[i]))
+                            .setNegativeButton("Fermer", null).show();
+                    });
+                } else {
+                    ModelCatalog[] models = HubSearch.files(repository);
+                    runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        boolean stopped = cancelled.get();
+                        finishJob(stopped ? "Recherche annulée." : models.length == 0 ? "Aucun GGUF monofichier disponible." : "");
+                        if (stopped || models.length == 0) return;
+                        String[] labels = new String[models.length];
+                        for (int i = 0; i < labels.length; i++) labels[i] = models[i].label();
+                        new android.app.AlertDialog.Builder(this).setTitle(repository)
+                            .setItems(labels, (d, i) -> confirmModel(models[i])).setNegativeButton("Fermer", null).show();
+                    });
+                }
+            } catch (Exception e) {
+                runOnUiThread(() -> finishJob("Recherche · " + e.getMessage()));
+            }
+        });
+    }
+
+    private void installModel(ModelCatalog entry) {
+        if (busy) return;
+        if (!online()) {
+            state.setText("Connexion requise pour télécharger un modèle.");
+            return;
+        }
+        busy = true;
+        cancelled.set(false);
+        refresh();
+        state.setText("Connexion à Hugging Face…");
+        worker.submit(() -> {
+            try {
+                File file = entry.install(getFilesDir(), cancelled::get, percent ->
+                    runOnUiThread(() -> {
+                        if (!isDestroyed() && !cancelled.get()) state.setText("Téléchargement · " + percent + " %");
+                    }));
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    model = file;
+                    getPreferences(0).edit().putString("model", file.getName())
+                        .putString("name-" + file.getName(), entry.name).apply();
+                    finishJob("Modèle installé et sélectionné.");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> finishJob(cancelled.get() ? "Téléchargement annulé." : "Téléchargement · " + e.getMessage()));
+            }
+        });
+    }
+
     private void showModelMenu() {
         if (busy) return;
-        String[] items = {"Importer un modèle GGUF", "Gérer les modèles", "Télécharger un modèle sur Hugging Face",
+        String[] items = {"Importer un modèle GGUF", "Gérer les modèles", "Bibliothèque Hugging Face",
                           "Modèle de transcription Vosk", "Tester hors ligne"};
         new android.app.AlertDialog.Builder(this).setTitle("Modèles locaux").setItems(items, (dialog, index) -> {
             switch (index) {
