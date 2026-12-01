@@ -44,6 +44,6 @@ func installLinuxLauncher() error {
 	}
 	// Escape the quoted Exec argument, then escape backslashes for the desktop entry.
 	quoted := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "$", "\\$", "`", "\\`", "%", "%%").Replace(executable)
-	entry := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=IA Locale Studio - Claude\nExec=\"%s\"\nIcon=fr.ialocale.studio\nTerminal=false\nCategories=Utility;\n", strings.ReplaceAll(quoted, "\\", "\\\\"))
+	entry := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=Claude\nExec=\"%s\"\nIcon=fr.ialocale.studio\nTerminal=false\nCategories=Utility;\n", strings.ReplaceAll(quoted, "\\", "\\\\"))
 	return os.WriteFile(filepath.Join(apps, "fr.ialocale.studio.desktop"), []byte(entry), 0644)
 }

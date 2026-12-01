@@ -54,11 +54,15 @@ launch = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{PACKAGE}/.MainActivity")
 assert "Status: ok" in launch, launch
 first = view()
+assert "Claude" in first, "Le nom fixe Claude est absent"
 tap(first["Choisir un modèle ▾"])
 assert "Importer un modèle GGUF" in view()
 adb("shell","input","keyevent","4")
 tap(view()["☰"])
-tap(expect_workshop("Texte")["Code"])
+all_workshops = expect_workshop("Texte")
+assert all(name in all_workshops for name in ("Texte","Code","Image","Vidéo","Musique")), "Ateliers masqués sur écran compact"
+tap(all_workshops["Code"])
+assert "Claude" in view(), "Le nom a disparu après changement d'atelier"
 tap(view()["☰"])
 tap(expect_workshop("Code")["Texte"])
 tap(view()["☰"])

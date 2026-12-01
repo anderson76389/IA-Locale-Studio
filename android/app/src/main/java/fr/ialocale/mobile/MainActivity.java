@@ -28,7 +28,9 @@ public final class MainActivity extends Activity {
     private Conversations conversations;
     private String thread;
     private LinearLayout messages;
-    private TextView brand;
+    private TextView brand, conversationTitle, welcomeTitle, welcomeDetail;
+    private LinearLayout emptyState;
+    private Button suggestionOne, suggestionTwo;
     private android.app.Dialog drawer;
     private String workshop="Texte";
     private final java.util.Map<String,Button> tabs=new java.util.LinkedHashMap<>();
@@ -90,7 +92,8 @@ public final class MainActivity extends Activity {
         messages.removeAllViews();
         prompt.setText("");
         state.setText("");
-        brand.setText(workshop.equals("Texte") ? getString(R.string.app_name) : workshop);
+        conversationTitle.setText(workshop);
+        updateWelcome();
     }
 
     private void renderMessages() {
@@ -104,13 +107,14 @@ public final class MainActivity extends Activity {
             bubble.gravity = android.view.Gravity.END;
             bubble.setMargins(dp(34), dp(12), 0, dp(6));
             messages.addView(question, bubble);
-            if (messages.getChildCount() == 1) brand.setText(turn[0]);
+            if (messages.getChildCount() == 1) conversationTitle.setText(turn[0]);
             if (media()) continue;
             TextView answer = label(turn[1], 17);
             answer.setTextIsSelectable(true);
             answer.setLineSpacing(dp(3), 1);
             messages.addView(answer);
         }
+        updateWelcome();
     }
 
     private void history() {
@@ -120,13 +124,26 @@ public final class MainActivity extends Activity {
         panel.setBackgroundColor(0xff211e29);
         panel.setPadding(dp(14), dp(16), dp(14), dp(12));
         panel.setFocusableInTouchMode(true);
-        panel.addView(label("Conversations", 22));
+        TextView drawerTitle = label("Conversations", 22);
+        drawerTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        panel.addView(drawerTitle);
+        TextView drawerHint = label("Claude · Historique local", 12);
+        drawerHint.setTextColor(0xffbcb3ce);
+        panel.addView(drawerHint);
         panel.addView(createWorkshopBar());
         select(workshop);
         EditText search = new EditText(this);
         search.setSingleLine();
         search.setHint("Rechercher une discussion");
-        panel.addView(search);
+        search.setTextSize(15);
+        search.setTextColor(Color.WHITE);
+        search.setHintTextColor(0xffc5bdce);
+        search.setMinHeight(dp(48));
+        search.setPadding(dp(14),dp(8),dp(14),dp(8));
+        search.setBackground(glassGradient(18, 0xff302a3d, 0xff292633));
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1,-2);
+        searchParams.setMargins(0,dp(10),0,dp(8));
+        panel.addView(search, searchParams);
         panel.addView(button("Nouvelle discussion", v -> { newConversation(); drawer.dismiss(); }));
         ScrollView list = new ScrollView(this);
         LinearLayout rows = column();
@@ -160,7 +177,9 @@ public final class MainActivity extends Activity {
                         }).show();
                     return true;
                 });
-                rows.addView(item);
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+                rowParams.setMargins(0,dp(3),0,dp(3));
+                rows.addView(item, rowParams);
             }
             if (rows.getChildCount() == 0) rows.addView(label(term.isEmpty() ? "Aucune discussion dans cet atelier" : "Aucun résultat", 14));
         };
@@ -170,6 +189,8 @@ public final class MainActivity extends Activity {
             public void afterTextChanged(android.text.Editable e) {}
         });
         filter.run();
+        Button modelSettings = button("Bibliothèque et modèles", v -> { drawer.dismiss(); showModelMenu(); });
+        panel.addView(modelSettings);
         drawer.setOnDismissListener(d -> { if (drawer == d) { tabs.clear(); drawer = null; } });
         drawer.setContentView(panel);
         android.view.Window window = drawer.getWindow();
@@ -179,6 +200,7 @@ public final class MainActivity extends Activity {
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         drawer.show();
+        window.setLayout(Math.min(dp(380), getResources().getDisplayMetrics().widthPixels - dp(16)), -1);
     }
     private static native byte[] generateNative(String path, byte[] input, int maxTokens, int threads, String grammar);
     private static native void resetStop();
@@ -201,17 +223,28 @@ public final class MainActivity extends Activity {
         Button historyButton = button("☰", v -> history());
         historyButton.setContentDescription("Historique");
         header.addView(historyButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        brand = label(getString(R.string.app_name), 16);
+        brand = label(getString(R.string.app_name), 20);
+        brand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         Drawable emblem = getDrawable(R.drawable.studio_icon);
         emblem.setBounds(0, 0, dp(28), dp(28));
         brand.setCompoundDrawablesRelative(emblem, null, null, null);
-        brand.setSingleLine(false);
-        brand.setMaxLines(2);
+        brand.setSingleLine(true);
         brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
         brand.setCompoundDrawablePadding(dp(4));
         brand.setGravity(android.view.Gravity.CENTER);
-        header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        Button fresh = button("＋", v -> {
+        LinearLayout identity = column();
+        identity.setGravity(android.view.Gravity.CENTER);
+        brand.setPadding(0,dp(2),0,0);
+        identity.addView(brand, new LinearLayout.LayoutParams(-2,-2));
+        conversationTitle = label("Texte",12);
+        conversationTitle.setTextColor(0xffc3bbd1);
+        conversationTitle.setPadding(dp(6),0,dp(6),dp(3));
+        conversationTitle.setSingleLine(true);
+        conversationTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        conversationTitle.setGravity(android.view.Gravity.CENTER);
+        identity.addView(conversationTitle,new LinearLayout.LayoutParams(-1,-2));
+        header.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
+        Button fresh = button("✎", v -> {
             if (busy) return;
             newConversation();
         });
@@ -222,6 +255,9 @@ public final class MainActivity extends Activity {
         modelLabel = label("", 14);
         modelLabel.setGravity(android.view.Gravity.CENTER);
         modelLabel.setMinHeight(dp(48));
+        modelLabel.setTextColor(0xffe0d6fa);
+        modelLabel.setBackground(glassGradient(18, 0xff3d3451, 0xff30283f));
+        modelLabel.setPadding(dp(10),0,dp(10),0);
         modelLabel.setOnClickListener(v -> showModelMenu());
         modelLabel.setFocusable(true);
         modelLabel.setSingleLine();
@@ -232,10 +268,15 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(12), dp(4), dp(12), dp(8));
         scroll.addView(root);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        connection = label("", 12);
+        connection = label("", 11);
+        connection.setTextColor(0xffc0b9cc);
+        connection.setPadding(0,dp(5),0,dp(3));
         root.addView(connection);
-        state = label("", 14);
+        state = label("", 13);
+        state.setTextColor(0xffd0c3f1);
+        state.setPadding(0,dp(3),0,dp(3));
         root.addView(state);
+        root.addView(createWelcome(), new LinearLayout.LayoutParams(-1, 0, 1));
         output = label("", 17);
         output.setLineSpacing(dp(3), 1);
         output.setTextIsSelectable(true);
@@ -261,27 +302,36 @@ public final class MainActivity extends Activity {
             }else{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");startActivityForResult(i,42);}
         });
         LinearLayout composer = column();
-        composer.setPadding(dp(10), dp(5), dp(10), dp(6));
-        composer.setBackground(glassGradient(22, 0xff302b42, 0xff201f2d));
+        composer.setPadding(dp(12), dp(8), dp(12), dp(8));
+        composer.setBackground(glassGradient(26, 0xff363046, 0xff272432));
         prompt = new EditText(this);
         prompt.setBackgroundColor(Color.TRANSPARENT);
         prompt.setTextColor(Color.WHITE);
         prompt.setHintTextColor(0xffc5bdce);
         prompt.setMinLines(1);
-        prompt.setMaxLines(3);
+        prompt.setMaxLines(5);
+        prompt.setTextSize(16);
+        prompt.setPadding(dp(4),dp(10),dp(4),dp(10));
         prompt.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6000)});
         prompt.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         composer.addView(prompt);
         LinearLayout actions = new LinearLayout(this);
         actions.addView(attachment, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        actions.addView(modelLabel, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams modelParams = new LinearLayout.LayoutParams(0, dp(48), 1);
+        modelParams.setMargins(dp(6),0,dp(6),0);
+        actions.addView(modelLabel, modelParams);
         run = button("↑", v -> start(false));
         run.setContentDescription("Générer localement");
+        run.setTextSize(24);
+        run.setTextColor(0xff21172e);
+        run.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),glassGradient(24,0xffd6c6ff,0xffb3a0eb),null));
         actions.addView(run, new LinearLayout.LayoutParams(dp(48), dp(48)));
         stop = button("Arrêter", v -> {cancelled.set(true);if(nativeReady)stopNative();state.setText("Arrêt demandé…");});
         actions.addView(stop);
         composer.addView(actions);
-        screen.addView(composer);
+        LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1,-2);
+        composerParams.setMargins(0,dp(6),0,0);
+        screen.addView(composer, composerParams);
         screen.setFocusableInTouchMode(true);
         screen.requestFocus();
         imagePreview=new ImageView(this);imagePreview.setAdjustViewBounds(true);root.addView(imagePreview);
@@ -438,21 +488,101 @@ public final class MainActivity extends Activity {
         }).setNegativeButton("Fermer", null).show();
     }
 
+    private LinearLayout createWelcome() {
+        emptyState = column();
+        emptyState.setGravity(android.view.Gravity.CENTER);
+        emptyState.setPadding(dp(6),dp(12),dp(6),dp(12));
+        ImageView emblem = new ImageView(this);
+        emblem.setImageResource(R.drawable.studio_icon);
+        emblem.setContentDescription("Logo Claude");
+        emptyState.addView(emblem,new LinearLayout.LayoutParams(dp(54),dp(54)));
+        welcomeTitle=label("",22);
+        welcomeTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        welcomeTitle.setGravity(android.view.Gravity.CENTER);
+        emptyState.addView(welcomeTitle,new LinearLayout.LayoutParams(-1,-2));
+        welcomeDetail=label("",13);
+        welcomeDetail.setTextColor(0xffc2b9d1);
+        welcomeDetail.setGravity(android.view.Gravity.CENTER);
+        emptyState.addView(welcomeDetail,new LinearLayout.LayoutParams(-1,-2));
+        suggestionOne=button("",v->useSuggestion(suggestionOne));
+        suggestionTwo=button("",v->useSuggestion(suggestionTwo));
+        for(Button chip : new Button[]{suggestionOne,suggestionTwo}){
+            chip.setTextSize(14);
+            chip.setMinHeight(dp(48));
+            chip.setMinimumHeight(dp(48));
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+            params.setMargins(dp(8),dp(4),dp(8),0);
+            emptyState.addView(chip,params);
+        }
+        return emptyState;
+    }
+
+    private void useSuggestion(Button chip){
+        if(busy)return;
+        if(prompt.getText().toString().trim().isEmpty()){
+            prompt.setText((String)chip.getTag());
+            prompt.setSelection(prompt.length());
+        }
+        prompt.requestFocus();
+    }
+
+    private void updateWelcome(){
+        if(emptyState==null || output==null)return;
+        boolean visible=thread==null&&!busy&&output.length()==0;
+        emptyState.setVisibility(visible?View.VISIBLE:View.GONE);
+        if(!visible)return;
+        String heading, first, second, q1, q2;
+        switch(workshop){
+            case "Code":
+                heading="Qu'allons-nous coder ?";
+                first="Écrire une fonction"; q1="Écris une fonction Python qui ";
+                second="Expliquer du code"; q2="Explique ce code : ";
+                break;
+            case "Image":
+                heading="Imagine ton illustration";
+                first="Paysage illustré"; q1="Une illustration vectorielle d'un paysage de montagne au coucher du soleil";
+                second="Motif abstrait"; q2="Un motif vectoriel abstrait violet et bleu";
+                break;
+            case "Vidéo":
+                heading="Crée une scène animée";
+                first="Scène naturelle"; q1="Une animation de trois secondes : soleil sur la mer";
+                second="Animation abstraite"; q2="Des formes colorées en mouvement pendant trois secondes";
+                break;
+            case "Musique":
+                heading="Compose une mélodie";
+                first="Mélodie au piano"; q1="Une mélodie douce au piano";
+                second="Motif rythmique"; q2="Une mélodie instrumentale rythmée";
+                break;
+            default:
+                heading="Comment puis-je t’aider ?";
+                first="Expliquer une notion"; q1="Explique-moi simplement ";
+                second="Résumer un texte"; q2="Résume ce texte : ";
+        }
+        welcomeTitle.setText(heading);
+        welcomeDetail.setText(model==null?"Choisis un modèle pour commencer":"Atelier "+workshop+" · modèle local");
+        suggestionOne.setText(first);suggestionOne.setTag(q1);
+        suggestionTwo.setText(second);suggestionTwo.setTag(q2);
+    }
+
     private LinearLayout createWorkshopBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setPadding(dp(6), dp(6), dp(6), dp(6));
-        bar.setBackground(glassGradient(24, 0xff4b435f, 0xff251f35, 0xff302940));
-        bar.setElevation(dp(5));
-        HorizontalScrollView strip = new HorizontalScrollView(this);
-        strip.setHorizontalScrollBarEnabled(false);
-        strip.setFillViewport(true);
-        strip.addView(bar);
-        LinearLayout container = column();
-        container.addView(strip);
-        for(String title:new String[]{"Texte","Code","Image","Vidéo","Musique"}){
-            Button tab=workshopButton(title,0xff544c78,0xff302940);
-            tab.setTextSize(14);tab.setMinWidth(dp(58));tab.setMinimumWidth(dp(58));bar.addView(tab,new LinearLayout.LayoutParams(-2,-2,1));tabs.put(title,tab);
+        LinearLayout container=column();
+        container.setPadding(dp(4),dp(4),dp(4),dp(4));
+        container.setBackground(glassGradient(22,0xff453c58,0xff2e273e));
+        String[] names={"Texte","Code","Image","Vidéo","Musique"};
+        for(int start=0;start<names.length;start+=3){
+            LinearLayout bar=new LinearLayout(this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            container.addView(bar,new LinearLayout.LayoutParams(-1,-2));
+            for(int i=start;i<Math.min(start+3,names.length);i++){
+                String title=names[i];
+                Button tab=workshopButton(title,0xff60527f,0xff3c324e);
+                tab.setTextSize(13);tab.setSingleLine(true);
+                tab.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tab.setPadding(dp(4),dp(6),dp(4),dp(6));
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,dp(48),1);
+                params.setMargins(dp(2),dp(2),dp(2),dp(2));
+                bar.addView(tab,params);tabs.put(title,tab);
+            }
         }
         return container;
     }
@@ -489,7 +619,8 @@ public final class MainActivity extends Activity {
         }
         String hint=selected.equals("Image")?"Décrivez une illustration vectorielle…":selected.equals("Vidéo")?"Décrivez une scène animée de 3 secondes…":selected.equals("Musique")?"Décrivez une mélodie instrumentale…":"Écrire une demande…";
         prompt.setHint(hint);
-        if (thread == null) brand.setText(workshop.equals("Texte") ? getString(R.string.app_name) : workshop);
+        if (thread == null) conversationTitle.setText(workshop);
+        updateWelcome();
     }
     private NetworkCapabilities networkCapabilities(){
         ConnectivityManager cm=(ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);

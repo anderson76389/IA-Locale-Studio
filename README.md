@@ -2,11 +2,11 @@
 
 <img src="desktop/web/studio-icon.svg" width="76" alt="">
 
-# IA Locale Studio - Claude
+# Claude
 
 **Un studio personnel pour écrire, coder et créer avec des modèles locaux.**
 
-Claude est le nom de cette édition personnelle ; aucun modèle Claude d’Anthropic n’est embarqué et aucune affiliation n’est revendiquée.
+Claude est le nom affiché de l’application IA Locale Studio ; aucun modèle Claude d’Anthropic n’est embarqué et aucune affiliation n’est revendiquée.
 
 [**Télécharger pour Android, Windows ou Linux**](https://github.com/anderson76389/IA-Locale-Studio/releases) · [Guide Android](android/README.md) · [Guide PC](desktop/README.md)
 
@@ -43,6 +43,10 @@ Ouvre la préversion la plus récente dans **Releases**, puis déplie **Assets**
 Chaque release regroupe les trois exécutables et leur fichier `SHA256SUMS.txt`. Lorsque la clé Android de publication est absente, la préversion utilise une signature de test. Android peut alors refuser une mise à jour par-dessus une ancienne installation.
 
 [Consulter les tests Android, Windows et Linux](https://github.com/anderson76389/IA-Locale-Studio/actions/workflows/desktop.yml)
+
+## Interface mobile
+
+Navigation par historique, cinq ateliers accessibles dans le panneau latéral, accueil contextuel et suggestions de départ, sélecteur de modèles locaux et barre de saisie compacte. L'organisation s'inspire d'[Agora](https://github.com/newo-ether/Agora), sans embarquer son APK ni utiliser ses services. Les créations et discussions restent dans le stockage local.
 
 ## Identité visuelle
 
