@@ -710,7 +710,8 @@ public final class MainActivity extends Activity {
     }
 
     private void select(String selected) {
-        if(!workshop.equals(selected)){newConversation();}
+        boolean changed=!workshop.equals(selected);
+        if(changed)newConversation();
         workshop=selected;code=selected.equals("Code");
         for(java.util.Map.Entry<String,Button> tab:tabs.entrySet()){
             tab.getValue().setSelected(selected.equals(tab.getKey()));tab.getValue().setEnabled(!busy);
@@ -719,6 +720,14 @@ public final class MainActivity extends Activity {
         prompt.setHint(hint);
         if (thread == null) conversationTitle.setText(workshop);
         updateWelcome();
+        if(changed&&emptyState.getVisibility()==View.VISIBLE){
+            emptyState.animate().cancel();
+            emptyState.setAlpha(1f);
+            if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                emptyState.setAlpha(.72f);
+                emptyState.animate().alpha(1f).setDuration(150).start();
+            }
+        }
     }
     private NetworkCapabilities networkCapabilities(){
         ConnectivityManager cm=(ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);

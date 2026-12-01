@@ -7,6 +7,7 @@
 #include <vector>
 #include <algorithm>
 #include <chrono>
+#include <utility>
 #include <android/log.h>
 #include "llama.h"
 static std::atomic<bool> stopped{false};
@@ -74,14 +75,16 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     llama_set_abort_callback(ctx.get(),[](void*)->bool{return stopped.load();},nullptr);
     if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data(),tokens.size()))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec du calcul initial");
     std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
+    if(!sampler) throw std::runtime_error("Echantillonneur non disponible");
     if(grammar){
       const char *rules=env->GetStringUTFChars(grammar,nullptr);if(!rules)return nullptr;
       auto *constraint=llama_sampler_init_grammar(vocab,rules,"root");env->ReleaseStringUTFChars(grammar,rules);
       if(!constraint)throw std::runtime_error("Format du média invalide");
       llama_sampler_chain_add(sampler.get(),constraint);
     }
-    llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
-    if(!sampler) throw std::runtime_error("Echantillonneur non disponible");
+    auto *greedy=llama_sampler_init_greedy();
+    if(!greedy) throw std::runtime_error("Echantillonneur non disponible");
+    llama_sampler_chain_add(sampler.get(),greedy);
     std::string out;
     jmethodID on_snapshot=nullptr;
     if(listener){
