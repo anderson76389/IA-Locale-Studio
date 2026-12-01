@@ -42,6 +42,10 @@ with tempfile.TemporaryDirectory() as tmp:
             except OSError: time.sleep(.1)
         else: raise RuntimeError("Server did not start")
         assert status == 200 and "Content-Security-Policy" in headers
+        assert "<title>IA Locale Studio - Claude</title>" in body.decode()
+        assert '<small>Claude</small>' in body.decode()
+        icon_status, icon_bytes, _ = request("studio-icon.svg")
+        assert icon_status == 200 and icon_bytes == (pathlib.Path(__file__).parent / "web/studio-icon.svg").read_bytes()
         page = Page()
         page.feed(body.decode())
         assert len(page.ids) == len(set(page.ids))

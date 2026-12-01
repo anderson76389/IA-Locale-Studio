@@ -201,11 +201,12 @@ public final class MainActivity extends Activity {
         Button historyButton = button("☰", v -> history());
         historyButton.setContentDescription("Historique");
         header.addView(historyButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        brand = label(getString(R.string.app_name), 19);
+        brand = label(getString(R.string.app_name), 16);
         Drawable emblem = getDrawable(R.drawable.studio_icon);
         emblem.setBounds(0, 0, dp(28), dp(28));
         brand.setCompoundDrawablesRelative(emblem, null, null, null);
-        brand.setSingleLine();
+        brand.setSingleLine(false);
+        brand.setMaxLines(2);
         brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
         brand.setCompoundDrawablePadding(dp(4));
         brand.setGravity(android.view.Gravity.CENTER);
@@ -391,7 +392,8 @@ public final class MainActivity extends Activity {
 
     private void installModel(ModelCatalog entry) {
         if (busy) return;
-        if (!online()) {
+        refreshNetwork();
+        if (!hasInternetRoute()) {
             state.setText("Connexion requise pour télécharger un modèle.");
             return;
         }
@@ -489,8 +491,24 @@ public final class MainActivity extends Activity {
         prompt.setHint(hint);
         if (thread == null) brand.setText(workshop.equals("Texte") ? getString(R.string.app_name) : workshop);
     }
-    private boolean online(){ConnectivityManager cm=(ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());return caps!=null&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);}
-    private void refreshNetwork(){connection.setText(online()?"En ligne · calcul toujours local":"Hors ligne · modèles installés utilisables");}
+    private NetworkCapabilities networkCapabilities(){
+        ConnectivityManager cm=(ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);
+        return cm==null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+    }
+    private boolean hasInternetRoute(){
+        NetworkCapabilities caps=networkCapabilities();
+        return caps!=null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    }
+    private void refreshNetwork(){
+        NetworkCapabilities caps=networkCapabilities();
+        if(caps==null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)){
+            connection.setText("Hors ligne · modèles installés utilisables");
+        }else if(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)){
+            connection.setText("En ligne · calcul toujours local");
+        }else{
+            connection.setText("Internet non vérifié · calcul toujours local");
+        }
+    }
     @Override protected void onResume(){super.onResume();if(connection!=null)refreshNetwork();}
     private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(nativeReady&&!busy&&model!=null);pick.setEnabled(!busy);download.setEnabled(!busy);stop.setEnabled(busy);select(workshop);if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);

@@ -5,12 +5,18 @@ on:
       - 'android/**'
       - 'README.md'
       - 'docs/**'
+      - 'branding/**'
+      - 'tests/check_branding.py'
+      - '.gitattributes'
       - 'desktop/**'
       - '.github/workflows/desktop.yml'
       - '.github/workflows/android.yml'
   push:
     branches: [main]
     paths:
+      - 'branding/**'
+      - 'tests/check_branding.py'
+      - '.gitattributes'
       - 'desktop/**'
       - 'android/**'
       - '.github/workflows/desktop.yml'
@@ -38,6 +44,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Vérifier le verrouillage du logo
+        run: python tests/check_branding.py
       - uses: actions/setup-go@v5
         with:
           go-version: '1.25.x'
@@ -67,7 +75,7 @@ jobs:
         run: |
           npm install --prefix "$env:RUNNER_TEMP/studio-brand" --ignore-scripts --no-audit --no-fund rcedit@4.0.1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP/studio-brand/node_modules/rcedit/bin/rcedit-x64.exe" dist/IA-Locale-Studio.exe --set-icon desktop/studio.ico --set-version-string ProductName "IA Locale Studio" --set-version-string FileDescription "IA Locale Studio"
+          & "$env:RUNNER_TEMP/studio-brand/node_modules/rcedit/bin/rcedit-x64.exe" dist/IA-Locale-Studio.exe --set-icon desktop/studio.ico --set-version-string ProductName "IA Locale Studio - Claude" --set-version-string FileDescription "IA Locale Studio - Claude"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Vérifier le nom et l’icône de l’EXE
         if: runner.os == 'Windows'
@@ -75,7 +83,7 @@ jobs:
         run: |
           $binary = Get-Item dist/IA-Locale-Studio.exe
           python -m pip install --quiet pefile==2024.8.26
-          python -c "import pefile; p=pefile.PE('dist/IA-Locale-Studio.exe'); tables=[t.entries for group in p.FileInfo for item in group for t in getattr(item,'StringTable',[])]; print(tables); assert any(t.get(b'ProductName')==b'IA Locale Studio' for t in tables); assert {3,14,16} <= {e.id for e in p.DIRECTORY_ENTRY_RESOURCE.entries}"
+          python -c "import pefile; p=pefile.PE('dist/IA-Locale-Studio.exe'); tables=[t.entries for group in p.FileInfo for item in group for t in getattr(item,'StringTable',[])]; print(tables); assert any(t.get(b'ProductName')==b'IA Locale Studio - Claude' and t.get(b'FileDescription')==b'IA Locale Studio - Claude' for t in tables); assert {3,14,16} <= {e.id for e in p.DIRECTORY_ENTRY_RESOURCE.entries}"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Add-Type -AssemblyName System.Drawing
           $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($binary.FullName)
@@ -88,7 +96,7 @@ jobs:
           export XDG_DATA_HOME="$RUNNER_TEMP/studio-launcher"
           ./dist/IA-Locale-Studio-Linux --install-launcher
           cmp desktop/web/studio-icon.svg "$XDG_DATA_HOME/icons/hicolor/scalable/apps/fr.ialocale.studio.svg"
-          grep -Fx 'Name=IA Locale Studio' "$XDG_DATA_HOME/applications/fr.ialocale.studio.desktop"
+          grep -Fx 'Name=IA Locale Studio - Claude' "$XDG_DATA_HOME/applications/fr.ialocale.studio.desktop"
       - name: Test HTTP de l’exécutable
         run: python desktop/ci_smoke.py "dist/${{ matrix.binary }}"
       - name: Test des fichiers d’interface et du serveur Linux
@@ -156,7 +164,7 @@ jobs:
               exit 0
             fi
           else
-            gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" --title "IA Locale Studio - Préversion ${GITHUB_SHA:0:12}" --notes "PC : moteurs Ollama et ComfyUI à installer localement. Android : cinq ateliers sur CPU avec un GGUF local, à importer séparément. Sans clé de publication configurée, signature debug et mises à jour Android en place non garanties. Tests CI, pas de validation physique GPU/téléphone."
+            gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" --title "IA Locale Studio - Claude - Préversion ${GITHUB_SHA:0:12}" --notes "PC : moteurs Ollama et ComfyUI à installer localement. Android : cinq ateliers sur CPU avec un GGUF local, à importer séparément. Sans clé de publication configurée, signature debug et mises à jour Android en place non garanties. Tests CI, pas de validation physique GPU/téléphone."
           fi
           gh release upload "$tag" release/IA-Locale-Studio.exe release/IA-Locale-Studio-Linux release/IA-Locale-Studio.apk release/SHA256SUMS.txt --clobber
           gh release view "$tag" --json assets --jq '.assets[].name' | sort > /tmp/published-assets
