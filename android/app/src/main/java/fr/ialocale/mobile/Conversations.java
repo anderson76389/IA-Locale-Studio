@@ -8,11 +8,18 @@ import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
 
 final class Conversations extends SQLiteOpenHelper {
-    Conversations(Context context) { super(context,"discussions.db",null,1); }
+    Conversations(Context context) { super(context,"discussions.db",null,2); }
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE turns (id INTEGER PRIMARY KEY, category TEXT, thread TEXT, prompt TEXT, answer TEXT)");
+        indexes(db);
     }
-    public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {}
+    private void indexes(SQLiteDatabase db){
+        db.execSQL("CREATE INDEX IF NOT EXISTS turns_thread_id ON turns(thread,id)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS turns_category_thread_id ON turns(category,thread,id)");
+    }
+    public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
+        if(oldVersion<2)indexes(db);
+    }
     void add(String category,String thread,String prompt,String answer) {
         ContentValues values=new ContentValues();
         values.put("category",category); values.put("thread",thread);
@@ -36,10 +43,14 @@ final class Conversations extends SQLiteOpenHelper {
         }
         return turns;
     }
-    String read(String thread) {
+    String recent(String thread,int maxChars){
         StringBuilder text=new StringBuilder();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT prompt, answer FROM turns WHERE thread=? ORDER BY id",new String[]{thread})) {
-            while(c.moveToNext())text.append("Vous · ").append(c.getString(0)).append("\nStudio · ").append(c.getString(1)).append("\n\n");
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT prompt, answer FROM turns WHERE thread=? ORDER BY id DESC",new String[]{thread})){
+            while(c.moveToNext()&&text.length()<maxChars){
+                String turn="Vous · "+c.getString(0)+"\nStudio · "+c.getString(1)+"\n\n";
+                int room=maxChars-text.length();
+                text.insert(0,turn.substring(Math.max(0,turn.length()-room)));
+            }
         }
         return text.toString();
     }
