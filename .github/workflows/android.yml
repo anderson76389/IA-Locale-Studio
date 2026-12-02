@@ -40,6 +40,8 @@ jobs:
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.ModelFilesTest
           javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/ResponseBuffer.java android/tests/ResponseBufferTest.java
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.ResponseBufferTest
+          javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/UpdateMetadata.java android/tests/UpdateMetadataTest.java
+          java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.UpdateMetadataTest
       - name: Installer les outils Android
         uses: android-actions/setup-android@v3
         with:
@@ -92,6 +94,9 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/IA-Locale-Studio.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/IA-Locale-Studio.apk > "$RUNNER_TEMP/studio-badging.txt"
           cat "$RUNNER_TEMP/studio-badging.txt"
+          grep -E "versionCode='$((1000000 + GITHUB_RUN_NUMBER))'.*versionName='0[.]2[.]${GITHUB_RUN_NUMBER}'" "$RUNNER_TEMP/studio-badging.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/IA-Locale-Studio.apk > "$RUNNER_TEMP/claude-certificate.txt"
+          grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/claude-certificate.txt"
           python3 android/tests/check_apk_branding.py "$RUNNER_TEMP/studio-badging.txt" dist/IA-Locale-Studio.apk
           python3 - <<'PY'
           import zipfile

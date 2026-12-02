@@ -75,7 +75,7 @@ jobs:
         run: |
           npm install --prefix "$env:RUNNER_TEMP/studio-brand" --ignore-scripts --no-audit --no-fund rcedit@4.0.1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP/studio-brand/node_modules/rcedit/bin/rcedit-x64.exe" dist/IA-Locale-Studio.exe --set-icon desktop/studio.ico --set-version-string ProductName "Claude" --set-version-string FileDescription "Claude" --set-file-version "0.2.$env:GITHUB_RUN_NUMBER.0" --set-product-version "0.2.$env:GITHUB_RUN_NUMBER.0"
+          & "$env:RUNNER_TEMP/studio-brand/node_modules/rcedit/bin/rcedit-x64.exe" dist/IA-Locale-Studio.exe --set-icon desktop/studio.ico --set-version-string ProductName "Claude" --set-version-string FileDescription "Claude" --set-file-version "0.2.${env:GITHUB_RUN_NUMBER}.0" --set-product-version "0.2.${env:GITHUB_RUN_NUMBER}.0"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Vérifier le nom et l’icône de l’EXE
         if: runner.os == 'Windows'
@@ -99,6 +99,9 @@ jobs:
           grep -Fx 'Name=Claude' "$XDG_DATA_HOME/applications/fr.ialocale.studio.desktop"
       - name: Test HTTP de l’exécutable
         run: python desktop/ci_smoke.py "dist/${{ matrix.binary }}"
+      - name: Tester le remplacement portable avec restauration
+        working-directory: desktop
+        run: python update_smoke.py
       - name: Test des fichiers d’interface et du serveur Linux
         if: runner.os == 'Linux'
         shell: bash

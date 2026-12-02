@@ -104,7 +104,7 @@ final class ReleaseUpdate {
         if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Dossier de mise à jour inaccessible.");
         if(folder.getUsableSpace()<offer.size+16L*1024*1024)throw new IOException("Stockage insuffisant.");
         String expected=UpdateMetadata.digest(text(UpdateMetadata.releaseUrl(offer.version,UpdateMetadata.CHECKSUM),16384),UpdateMetadata.ASSET);
-        File part=new File(folder,"download.part");
+        File part=new File(folder,"download.part.apk");
         MessageDigest sha=MessageDigest.getInstance("SHA-256");
         HttpURLConnection c=connect(UpdateMetadata.releaseUrl(offer.version,UpdateMetadata.ASSET));
         try{

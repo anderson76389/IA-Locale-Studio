@@ -259,16 +259,20 @@ func runUpdateHelper(path string)error{
         if _,err:=os.Stat(p.Target);err==nil{if err=os.Remove(p.Target);err!=nil{return fmt.Errorf("%v ; sauvegarde conservée : %s",cause,backup)}}
         if err:=os.Rename(backup,p.Target);err!=nil{return fmt.Errorf("%v ; restauration manuelle : %s",cause,backup)}
         old:=exec.Command(p.Target,updateArgs(p)...);old.Dir=filepath.Dir(p.Target)
-        if err:=old.Start();err==nil{_ = old.Process.Release()}
+        if err:=old.Start();err==nil{
+            _ = os.WriteFile(filepath.Join(dir,"child.pid"),[]byte(strconv.Itoa(old.Process.Pid)),0600)
+            _ = old.Process.Release()
+        }
         return cause
     }
     if e=os.Rename(p.Candidate,p.Target);e!=nil{return restore(e)}
     next:=exec.Command(p.Target,updateArgs(p)...);next.Dir=filepath.Dir(p.Target)
     if e=next.Start();e!=nil{return restore(e)}
+    _ = os.WriteFile(filepath.Join(dir,"child.pid"),[]byte(strconv.Itoa(next.Process.Pid)),0600)
     done:=make(chan error,1);go func(){done<-next.Wait()}()
     healthy:=false
     client:=&http.Client{Timeout:time.Second}
-    for i:=0;i<60&&!healthy;i++{
+    for i:=0;i<40&&!healthy;i++{
         select{case <-done:return restore(errors.New("La nouvelle version s'est arrêtée"));default:}
         base:="http://"+addr
         res,err:=client.Get(base+"/api/session")
@@ -278,7 +282,15 @@ func runUpdateHelper(path string)error{
             if err==nil&&session["token"]!=""{
                 req,_:=http.NewRequest("GET",base+"/api/update/version",nil);req.Header.Set("X-Studio-Token",session["token"])
                 r,err:=client.Do(req)
-                if err==nil{var v map[string]string;err=json.NewDecoder(io.LimitReader(r.Body,4096)).Decode(&v);r.Body.Close();healthy=err==nil&&v["version"]==p.Version}
+                if err==nil{
+                    var v map[string]string
+                    err=json.NewDecoder(io.LimitReader(r.Body,4096)).Decode(&v);r.Body.Close()
+                    if err==nil&&r.StatusCode==200&&v["version"]!=""&&v["version"]!=p.Version{
+                        _ = next.Process.Kill();<-done
+                        return restore(errors.New("Numéro de version inattendu"))
+                    }
+                    healthy=err==nil&&r.StatusCode==200&&v["version"]==p.Version
+                }
             }
         }
         if !healthy{time.Sleep(500*time.Millisecond)}
@@ -297,7 +309,7 @@ func cleanupCompletedUpdates(){
         if e!=nil{continue}
         if _,ok:=parseVersion(string(marker));!ok{continue}
         // Never recursively delete an arbitrary user-created directory.
-        for _,name:=range []string{"helper"+filepath.Ext(target),"plan.json","update.log","complete"}{_ = os.Remove(filepath.Join(dir,name))}
+        for _,name:=range []string{"helper"+filepath.Ext(target),"plan.json","update.log","child.pid","complete"}{_ = os.Remove(filepath.Join(dir,name))}
         _ = os.Remove(dir)
     }
 }
