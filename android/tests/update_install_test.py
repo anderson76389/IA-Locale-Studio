@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from personalization_ui import scroll_find
 
 PKG="fr.ialocale.mobile"
 valid,bad=map(Path,sys.argv[1:3])
@@ -43,7 +44,9 @@ def stage(apk,digest=None):
 def check_staged():
     tap("Historique")
     tap("Paramètres")
-    tap("Mises à jour")
+    n=scroll_find("Mises à jour")
+    l,t,r,b=map(int,re.findall(r"\d+",n["bounds"]))
+    adb("shell","input","tap",str((l+r)//2),str((t+b)//2))
     tap("Installer la mise à jour téléchargée")
 
 assert adb("shell","getprop","ro.kernel.qemu").strip()=="1" or adb("shell","getprop","ro.boot.qemu").strip()=="1"

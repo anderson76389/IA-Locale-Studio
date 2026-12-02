@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from personalization_ui import scroll_find, check_themes, check_webui
 
 PACKAGE = "fr.ialocale.mobile"
 DUMP = "/sdcard/ia-workshops.xml"
@@ -124,7 +125,7 @@ require_visible(drawer,"Texte","Code","Image","Vidéo","Musique","Nouvelle discu
 capture("03-historique")
 tap(drawer["Paramètres"])
 settings=view()
-require_visible(settings,"Paramètres","Retour","Mises à jour","Modèles et stockage","Performances","Confidentialité et données")
+require_visible(settings,"Paramètres","Retour","Modèles et stockage","Performances")
 capture("04-parametres")
 tap(settings["Modèles et stockage"])
 models_settings=wait_visible("Modèles installés","Bibliothèque Hugging Face","Importer un modèle GGUF","Retour")
@@ -138,11 +139,11 @@ tap(wait_visible("Performances")["Performances"])
 perf=wait_visible("Tester hors ligne","Libérer le modèle de la mémoire","Retour")
 capture("09-parametres-performances")
 tap(perf["Retour"])
-tap(wait_visible("Confidentialité et données")["Confidentialité et données"])
+tap(scroll_find("Confidentialité et données"))
 privacy=wait_visible("Confidentialité et données","Sur cet appareil","Espace disponible","Retour")
 capture("10-parametres-confidentialite")
 tap(privacy["Retour"])
-tap(wait_visible("Mises à jour")["Mises à jour"])
+tap(scroll_find("Mises à jour"))
 updates=wait_visible("Mises à jour","Rechercher une mise à jour","Recherche automatique","Retour")
 assert any(re.fullmatch(r"Claude 0\.2\.\d+",text) for text in updates),updates
 assert updates["Recherche automatique"]["checked"]=="true"
@@ -150,11 +151,12 @@ capture("07-mises-a-jour")
 tap(updates["Recherche automatique"])
 assert wait_visible("Recherche automatique")["Recherche automatique"]["checked"]=="false"
 tap(view()["Retour"])
-tap(wait_visible("Mises à jour")["Mises à jour"])
+tap(scroll_find("Mises à jour"))
 assert wait_visible("Recherche automatique")["Recherche automatique"]["checked"]=="false"
 tap(view()["Retour"])
 tap(wait_visible("Paramètres","Retour")["Retour"])
-print("PASS : quatre pages de paramètres, navigation retour et préférence de recherche persistante")
+print("PASS : pages de paramètres, navigation retour et préférence de recherche persistante")
+check_themes()
 tap(view()["Historique"])
 all_workshops = expect_workshop("Texte")
 assert all(name in all_workshops for name in ("Texte","Code","Image","Vidéo","Musique")), "Ateliers masqués sur écran compact"
@@ -196,6 +198,7 @@ adb("shell","wm","density","320")
 time.sleep(2)
 require_visible(view(),"Claude","Historique","Générer localement")
 capture("06-chat-grand-ecran")
+check_webui()
 for category, ext in [("Image","png"),("Vidéo","mp4"),("Musique","wav")]:
     tap(view()["Historique"])
     tap(view()[category])

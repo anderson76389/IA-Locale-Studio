@@ -108,3 +108,7 @@ Sous Linux, lance `./IA-Locale-Studio-Linux --install-launcher` depuis son dossi
 ## Mise à jour intégrée
 
 Dans les réglages, rechercher la dernière version, télécharger le fichier officiel vérifié par SHA-256 puis confirmer **Installer et redémarrer**. Le helper remplace uniquement l'exécutable dans son dossier, réutilise le même dossier de données et vérifie que la version attendue répond sur le serveur local. Si le nouveau processus ne démarre pas correctement, il tente de restaurer l'ancien exécutable. Aucune connexion réseau requise pour la génération locale.
+
+## Personnalisation
+
+Les thèmes sont enregistrés dans le navigateur. Les mémoires, compétences et plugins se trouvent dans `data/assistant.json`, sur le PC. Les informations mémorisées et instructions actives sont injectées dans les requêtes locales Texte/Code, mais pas ajoutées artificiellement au fichier historique. Les commandes locales et imports sont décrits dans le README principal. WebUI écoute uniquement sur localhost ; aucun serveur distant n'est ajouté.

@@ -19,7 +19,7 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - name: Vérifier le verrouillage du logo
@@ -44,6 +44,9 @@ jobs:
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.UpdateMetadataTest
           javac -cp "$RUNNER_TEMP/model-tests" -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/UpdateBannerPolicy.java android/tests/UpdateBannerPolicyTest.java
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.UpdateBannerPolicyTest
+          javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/AssistantContext.java android/app/src/main/java/fr/ialocale/mobile/LocalTools.java android/tests/AssistantContextTest.java
+          java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.AssistantContextTest
+          node --check android/app/src/main/assets/webui/app.js
       - name: Installer les outils Android
         uses: android-actions/setup-android@v3
         with:
