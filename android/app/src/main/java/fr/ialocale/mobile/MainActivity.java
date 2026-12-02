@@ -1695,7 +1695,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();foreground=true;if(connection!=null)refreshNetwork();if(activeStream!=null)signalStream();
-        updateWasOnline=hasInternetRoute();registerUpdateNetwork();readUpdateMetadata();scheduleUpdateCheck(300);
+        boolean online=hasInternetRoute();
+        if(online&&!updateWasOnline)nextAutomaticCheck=0;
+        updateWasOnline=online;
+        registerUpdateNetwork();readUpdateMetadata();scheduleUpdateCheck(300);
     }
     @Override protected void onStop(){
         foreground=false;unregisterUpdateNetwork();
