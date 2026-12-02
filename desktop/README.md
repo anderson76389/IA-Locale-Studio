@@ -104,3 +104,7 @@ MODE HORS LIGNE
   n'a pas été vérifié. Le test navigateur précédent n'a pas été réexécuté.
 
 Sous Linux, lance `./IA-Locale-Studio-Linux --install-launcher` depuis son dossier définitif pour ajouter IA Locale Studio et son icône au menu des applications.
+
+## Mise à jour intégrée
+
+Dans les réglages, rechercher la dernière version, télécharger le fichier officiel vérifié par SHA-256 puis confirmer **Installer et redémarrer**. Le helper remplace uniquement l'exécutable dans son dossier, réutilise le même dossier de données et vérifie que la version attendue répond sur le serveur local. Si le nouveau processus ne démarre pas correctement, il tente de restaurer l'ancien exécutable. Aucune connexion réseau requise pour la génération locale.

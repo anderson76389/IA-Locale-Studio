@@ -8,13 +8,30 @@
 
 Claude est le nom affiché de l’application IA Locale Studio ; aucun modèle Claude d’Anthropic n’est embarqué et aucune affiliation n’est revendiquée.
 
-[**Télécharger pour Android, Windows ou Linux**](https://github.com/anderson76389/IA-Locale-Studio/releases) · [Guide Android](android/README.md) · [Guide PC](desktop/README.md)
+[![Dernière version](https://img.shields.io/github/v/release/anderson76389/IA-Locale-Studio?style=for-the-badge&color=7956bd&label=CLAUDE)](https://github.com/anderson76389/IA-Locale-Studio/releases/latest)
+[![Téléchargements](https://img.shields.io/badge/RELEASES-TÉLÉCHARGER-B784FF?style=for-the-badge&logo=github&logoColor=white)](https://github.com/anderson76389/IA-Locale-Studio/releases/latest)
+
+[**Dernière version**](https://github.com/anderson76389/IA-Locale-Studio/releases/latest) · [Toutes les releases](https://github.com/anderson76389/IA-Locale-Studio/releases) · [Guide Android](android/README.md) · [Guide PC](desktop/README.md)
 
 </div>
 
 ## Installation
 
-Ouvre la préversion la plus récente dans **Releases**, puis déplie **Assets**.
+<div align="center">
+
+| 🖥️ Windows | 🐧 Linux | 📱 Android |
+|:---:|:---:|:---:|
+| Windows x64 | Linux x64 | Android 8+ |
+| EXE direct | Exécutable direct | APK ARM64 / x86-64 |
+| [**Télécharger Windows**](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio.exe) | [**Télécharger Linux**](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio-Linux) | [**Télécharger Android**](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio.apk) |
+
+Trois fichiers, une même version, aucun ZIP.
+
+</div>
+
+> Les releases numérotées affichées comme dernières versions restent expérimentales. Les anciennes préversions sont conservées.
+
+
 
 | Appareil | Fichier à choisir | Premier lancement |
 | --- | --- | --- |
@@ -38,6 +55,10 @@ Ouvre la préversion la plus récente dans **Releases**, puis déplie **Assets**
 
 <p align="center"><img src="docs/interface-pc.jpg" width="820" alt="Capture de l’atelier Texte dans le navigateur sur PC"></p>
 
+## Mise à jour intégrée
+
+Dans **Paramètres → Mises à jour**, vérifiez la dernière release numérotée. Le téléchargement est volontaire ; le fichier est vérifié par SHA-256. Sur PC, les modèles et l’historique sont conservés dans le même dossier de données. Sur Android, l’identifiant, le numéro de version et le certificat de signature doivent correspondre avant de lancer l’installateur système. En cas de signature différente, l’application bloque l’installation : **ne désinstallez pas Claude pour contourner ce refus**. Une clé de signature pérenne doit être configurée dans les secrets GitHub avant de pouvoir garantir les mises à jour Android successives. [Configuration unique de la signature Android](docs/ANDROID_SIGNING.md).
+
 ## Vérification des téléchargements
 
 Chaque release regroupe les trois exécutables et leur fichier `SHA256SUMS.txt`. Lorsque la clé Android de publication est absente, la préversion utilise une signature de test. Android peut alors refuser une mise à jour par-dessus une ancienne installation.
@@ -46,7 +67,7 @@ Chaque release regroupe les trois exécutables et leur fichier `SHA256SUMS.txt`.
 
 ## Interface mobile
 
-Navigation par historique, cinq ateliers accessibles dans le panneau latéral, accueil contextuel et suggestions de départ, sélecteur de modèles locaux et barre de saisie compacte. L'organisation s'inspire d'[Agora](https://github.com/newo-ether/Agora), sans embarquer son APK ni utiliser ses services. Les créations et discussions restent dans le stockage local.
+Navigation par historique, cinq ateliers accessibles dans le panneau latéral, accueil épuré, sélecteur de modèles locaux et barre de saisie compacte. L'organisation s'inspire d'[Agora](https://github.com/newo-ether/Agora), sans embarquer son APK ni utiliser ses services. Les créations et discussions restent dans le stockage local.
 
 ## Identité visuelle
 

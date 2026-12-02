@@ -40,6 +40,8 @@ jobs:
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.ModelFilesTest
           javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/ResponseBuffer.java android/tests/ResponseBufferTest.java
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.ResponseBufferTest
+          javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/UpdateMetadata.java android/tests/UpdateMetadataTest.java
+          java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.UpdateMetadataTest
       - name: Installer les outils Android
         uses: android-actions/setup-android@v3
         with:
@@ -60,7 +62,8 @@ jobs:
         working-directory: android
         shell: bash
         run: |
-          export IA_VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          export IA_VERSION_CODE=$((1000000 + GITHUB_RUN_NUMBER))
+          export IA_VERSION_NAME="0.2.${GITHUB_RUN_NUMBER}"
           gradle --no-daemon --max-workers=2 :app:assembleDebug
       - name: Signature de publication (si configurée)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -84,6 +87,7 @@ jobs:
           trap 'rm -f "$keyfile"' EXIT
           printf '%s' "$IA_ANDROID_KEYSTORE_B64" | base64 --decode > "$keyfile"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$keyfile" --ks-key-alias "$IA_ANDROID_KEY_ALIAS" --ks-pass env:IA_ANDROID_KEYSTORE_PASSWORD --key-pass env:IA_ANDROID_KEY_PASSWORD --out dist/IA-Locale-Studio.apk android/app/build/outputs/apk/debug/app-debug.apk
+          printf "%s\n" production > dist/ANDROID-SIGNATURE-MODE
       - name: Vérifier APK et signature
         run: |
           mkdir -p dist
@@ -91,6 +95,13 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/IA-Locale-Studio.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/IA-Locale-Studio.apk > "$RUNNER_TEMP/studio-badging.txt"
           cat "$RUNNER_TEMP/studio-badging.txt"
+          grep -E "versionCode='$((1000000 + GITHUB_RUN_NUMBER))'.*versionName='0[.]2[.]${GITHUB_RUN_NUMBER}'" "$RUNNER_TEMP/studio-badging.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/IA-Locale-Studio.apk > "$RUNNER_TEMP/claude-certificate.txt"
+          grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/claude-certificate.txt"
+          if [ ! -f dist/ANDROID-SIGNATURE-MODE ]; then printf "%s\n" debug > dist/ANDROID-SIGNATURE-MODE; fi
+          sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/claude-certificate.txt" > dist/ANDROID-CERTIFICATE-SHA256
+          grep -Ex '[0-9a-fA-F]{64}' dist/ANDROID-CERTIFICATE-SHA256
+          printf "%s\n" "0.2.${GITHUB_RUN_NUMBER}" > dist/ANDROID-VERSION
           python3 android/tests/check_apk_branding.py "$RUNNER_TEMP/studio-badging.txt" dist/IA-Locale-Studio.apk
           python3 - <<'PY'
           import zipfile
@@ -101,6 +112,19 @@ jobs:
           PY
           cd dist
           sha256sum IA-Locale-Studio.apk > SHA256SUMS.txt
+      - name: Préparer deux APK de mise à jour pour les tests uniquement
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export IA_VERSION_CODE=$((1000001 + GITHUB_RUN_NUMBER))
+          export IA_VERSION_NAME="0.2.$((GITHUB_RUN_NUMBER + 1))"
+          (cd android && gradle --no-daemon --max-workers=2 :app:assembleDebug)
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/claude-upgrade.apk"
+          # This ephemeral key is only a negative test fixture, never published.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/negative-test.p12" -storetype PKCS12 -storepass testonly123 -keypass testonly123 -alias negative -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Negative Fixture"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/negative-test.p12" --ks-key-alias negative --ks-pass pass:testonly123 --key-pass pass:testonly123 --out "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "$RUNNER_TEMP/claude-upgrade.apk"
+          rm -f "$RUNNER_TEMP/negative-test.p12"
       - name: Activer KVM pour l’émulateur
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -113,7 +137,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk
+          script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "0.2.$((GITHUB_RUN_NUMBER + 1))"; }
       - name: Conserver les captures réelles de l’interface
         if: always()
         uses: actions/upload-artifact@v4

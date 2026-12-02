@@ -57,6 +57,13 @@ with tempfile.TemporaryDirectory() as tmp:
         assert status == 200 and "HttpOnly" in h["Set-Cookie"]
         token = json.loads(body)["token"]
         assert request("api/status")[0] == 403
+        assert request("api/update/version")[0] == 403
+        assert request("api/update/apply",{"version":"9.9.9"})[0] == 403
+        assert request("api/update/apply",{"version":"9.9.9"},token)[0] == 409
+        code,version,_=request("api/update/version",token=token)
+        assert code==200 and re.fullmatch(r"0\.2\.\d+",json.loads(version)["version"])
+        assert json.loads(request("api/update/staged",token=token)[1])["version"]==""
+        print("PASS: local version, authenticated updater, no unprepared installation")
         status, body, _ = request("api/status", token=token)
         v = json.loads(body)
         assert status == 200 and v["ollama_error"] and v["comfy_error"] and not v["models"]
@@ -77,3 +84,4 @@ with tempfile.TemporaryDirectory() as tmp:
         p.terminate()
         try: p.wait(timeout=5)
         except subprocess.TimeoutExpired: p.kill(); p.wait(timeout=5)
+

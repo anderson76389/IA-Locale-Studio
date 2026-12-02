@@ -14,3 +14,7 @@ Refonte native indépendante à partir des principes visuels d’Agora (captures
 ## Optimisations supplémentaires
 
 Ouverture des conversations par pages de 24 échanges (les plus récents d’abord), avec accès à l’intégralité des échanges précédents. La lecture, la recherche et la suppression de l’historique s’effectuent hors du thread d’interface ; la migration de la base conserve les données. Le décodage PNG et l’export sont asynchrones. Le moteur réserve des ressources à l’interface et limite sa concurrence au début de chaque demande en mode économie ou sous pression thermique. Les tests de CI mesurent séparément la navigation, la génération Texte/Code et l’ouverture d’un historique synthétique de 53 échanges migré depuis une base v1. Les rapports `gfxinfo`, `meminfo` et temps du moteur sont des observations de l’émulateur, non des garanties sur le matériel physique.
+
+## Mise à jour Android
+
+Paramètres → Mises à jour affiche la version installée et recherche volontairement la dernière release numérotée. Le téléchargement est limité à l'APK officiel, vérifié par taille et SHA-256, puis par identifiant, version et certificat Android. L'installation nécessite la confirmation de l'installateur Android et l'autorisation d'installation de sources externes. En cas de signature différente, l'application ne désinstalle rien et conserve les données. La configuration unique d'une clé de publication est décrite dans [Signature Android](../docs/ANDROID_SIGNING.md).
