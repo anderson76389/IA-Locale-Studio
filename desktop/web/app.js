@@ -1,4 +1,4 @@
-'use strict';const $=id=>document.getElementById(id);let updateWorking=false,updateOffer=null,updateStaged='',updateError='',autoUpdateStarted=false;let assistantProfile=null,assistantEdit=null;let token='',kind='texte',status={},job={},timer=null,threads={},pending=null;const config={texte:['Créer du texte','Discutez avec un modèle local via Ollama.'],code:['Créer du code','Programmez avec un modèle local via Ollama.'],image:['Créer une image','Utilisez un workflow ComfyUI compatible.'],video:['Créer une vidéo','Utilisez un workflow vidéo ComfyUI compatible.'],musique:['Créer de la musique','Utilisez un workflow audio ou musical ComfyUI compatible.']};const textMode=()=>kind==='texte'||kind==='code';const busy=()=>job.state==='running'||job.state==='stopping';async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Studio-Token':token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});const v=await r.json();if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}function msg(v){$('feedback').textContent=v}function controls(){const available=textMode()?(!status.ollama_error&&!!$('models').value):(!status.comfy_error&&!!status.comfy_stats);const command=textMode()&&isAssistantCommand($('prompt').value);$('models').required=textMode()&&!command;$('generate').disabled=busy()||(!available&&!command);$('stop').disabled=!busy()||job.state==='stopping'||!(Object.keys(config).includes(job.kind)||job.kind==='pull');$('benchmark').disabled=busy()||!!status.ollama_error||!(status.models||[]).length;$('backup').disabled=busy();$('restore').disabled=busy()||!$('backup-list').value;$('clear').disabled=busy();$('prompt').disabled=busy();$('models').disabled=busy();$('workflow').disabled=busy();$('trusted').disabled=busy();$('pull').disabled=busy()||!!status.ollama_error;for(const key of ['update-check','update-download','update-apply'])$(key).disabled=busy()||updateWorking;renderUpdateBanner()}
+'use strict';const $=id=>document.getElementById(id);let updateWorking=false,updateOffer=null,updateStaged='',updateError='',autoUpdateNext=0,autoUpdateTimer=null,updateCheckError='',checkedVersion='',updateChecking=false;let assistantProfile=null,assistantEdit=null;let token='',kind='texte',status={},job={},timer=null,threads={},pending=null;const config={texte:['Créer du texte','Discutez avec un modèle local via Ollama.'],code:['Créer du code','Programmez avec un modèle local via Ollama.'],image:['Créer une image','Utilisez un workflow ComfyUI compatible.'],video:['Créer une vidéo','Utilisez un workflow vidéo ComfyUI compatible.'],musique:['Créer de la musique','Utilisez un workflow audio ou musical ComfyUI compatible.']};const textMode=()=>kind==='texte'||kind==='code';const busy=()=>job.state==='running'||job.state==='stopping';async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Studio-Token':token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});const v=await r.json();if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}function msg(v){$('feedback').textContent=v}function controls(){const available=textMode()?(!status.ollama_error&&!!$('models').value):(!status.comfy_error&&!!status.comfy_stats);const command=textMode()&&isAssistantCommand($('prompt').value);$('models').required=textMode()&&!command;$('generate').disabled=busy()||(!available&&!command);$('stop').disabled=!busy()||job.state==='stopping'||!(Object.keys(config).includes(job.kind)||job.kind==='pull');$('benchmark').disabled=busy()||!!status.ollama_error||!(status.models||[]).length;$('backup').disabled=busy();$('restore').disabled=busy()||!$('backup-list').value;$('clear').disabled=busy();$('prompt').disabled=busy();$('models').disabled=busy();$('workflow').disabled=busy();$('trusted').disabled=busy();$('pull').disabled=busy()||!!status.ollama_error;for(const key of ['update-check','update-download','update-apply'])$(key).disabled=busy()||updateWorking;renderUpdateBanner()}
 function preference(key,fallback=''){try{return localStorage.getItem('claude-'+key)??fallback}catch{return fallback}}
 function savePreference(key,value){try{localStorage.setItem('claude-'+key,value)}catch{}}
 function candidateVersion(){
@@ -16,7 +16,13 @@ function renderUpdateBanner(){
  const ready=!!updateStaged&&version===updateStaged&&!active;
  const visible=!!version&&(active||preference('dismissed-update')!==version);
  $('update-banner').hidden=!visible;
- if(!visible)return;
+ $('update-status-strip').hidden=visible;
+ if(!visible){
+  const summary=updateChecking?'Recherche de la dernière version…':!$('update-auto').checked?'Recherche automatique désactivée':version?'Claude '+version+' · mise à jour ignorée':updateCheckError?'Recherche indisponible · réessayer':checkedVersion?'Claude '+checkedVersion+' · à jour':'Vérifier les mises à jour';
+  $('update-strip-text').textContent=summary;
+  $('update-strip-check').disabled=updateWorking;
+  return;
+ }
  $('banner-title').textContent=active?'Mise à jour en cours':ready?'Mise à jour téléchargée':'Mise à jour disponible';
  $('banner-detail').textContent='Claude '+version+' · '+(active?(job.progress||job.text||'Vérification…'):ready?'Prête à installer':updateError||((updateOffer?.size||0)/1e6).toFixed(1)+' Mo');
  $('banner-action').textContent=active?'Téléchargement…':ready?'Installer et redémarrer':'Télécharger';
@@ -29,6 +35,14 @@ function renderUpdateBanner(){
 async function updateVersion(){
  try{
   const v=await api('update/version');$('app-version').textContent=v.version;
+  if(!updateOffer){
+   try{
+    const cached=JSON.parse(preference('update-cache','null'));
+    if(cached&&cached.current===v.version&&Date.now()>=cached.time&&Date.now()-cached.time<86400000&&Number.isFinite(cached.size)&&cached.size>0&&/^\d+\.\d+\.\d+$/.test(cached.latest)){
+     updateOffer=cached;checkedVersion=cached.available?'':v.version;$('update-download').hidden=!cached.available;
+    }
+   }catch{}
+  }
   const staged=await api('update/staged');updateStaged=staged.version||'';
   $('update-apply').hidden=!updateStaged;
   renderUpdateBanner();
@@ -36,19 +50,25 @@ async function updateVersion(){
 }
 function updateMessage(v){$('update-status').textContent=v}
 async function checkUpdate(automatic=false){
- if(busy()||updateWorking)return;
- updateWorking=true;controls();
+ if(updateWorking)return;
+ if(!automatic){savePreference('dismissed-update','');updateError=''}
+ updateWorking=true;updateChecking=true;controls();
  try{
   if(!automatic)updateMessage('Recherche de la dernière version…');
   const offer=await api('update/check',{});
   if(automatic&&preference('auto-updates','true')==='false')return;
-  updateOffer=offer;updateError='';
+  updateOffer=offer;updateError='';updateCheckError='';checkedVersion=offer.available?'':offer.current;
+  savePreference('update-cache',JSON.stringify({...offer,time:Date.now()}));
   $('app-version').textContent=offer.current;
   $('update-download').hidden=!offer.available;
   if(!automatic){savePreference('dismissed-update','');}
   updateMessage(offer.available?'Claude '+offer.latest+' disponible ('+(offer.size/1e6).toFixed(1)+' Mo).':'Claude est à jour.');
- }catch(e){if(!automatic)updateMessage(e.message+' — les fonctions locales restent disponibles.')}
- finally{updateWorking=false;controls()}
+ }catch(e){updateCheckError=e.message;checkedVersion='';if(!automatic)updateMessage(e.message+' — les fonctions locales restent disponibles.')}
+ finally{
+  updateWorking=false;updateChecking=false;
+  autoUpdateNext=Date.now()+(updateCheckError?90000:1800000);scheduleAutoCheck();
+  controls()
+ }
 }
 async function downloadUpdate(){
  if(busy()||updateWorking||!updateOffer?.available)return;
@@ -85,7 +105,7 @@ function isAssistantCommand(text){
 const themes=['light','dark','oled'];
 function applyTheme(theme){
  if(!themes.includes(theme))theme='dark';
- document.documentElement.dataset.theme=theme;$('theme-select').value=theme;savePreference('theme',theme)
+ document.documentElement.dataset.theme=theme;$('theme-select').value=theme;$('selected-theme-icon').replaceChildren(settingIcon(theme==='light'?'sun':theme==='oled'?'oled':'moon'));savePreference('theme',theme)
 }
 $('theme-select').onchange=()=>applyTheme($('theme-select').value);
 applyTheme(preference('theme','dark'));
@@ -108,6 +128,19 @@ async function assistantChange(change){
  try{assistantProfile=await api('assistant/change',change);renderAssistant();assistantStatus('Paramètres enregistrés.');controls();return true}
  catch(e){assistantStatus(e.message);return false}
 }
+// Static local SVG symbols; untrusted titles and content remain text nodes.
+function settingIcon(glyph){
+ const ns='http://www.w3.org/2000/svg';
+ const svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use');
+ svg.setAttribute('class','setting-icon');svg.setAttribute('data-glyph',glyph);
+ svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.setAttribute('viewBox','0 0 24 24');
+ svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');
+ svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
+ use.setAttribute('href','settings-icons.svg#'+glyph);svg.append(use);return svg
+}
+function settingButton(button,glyph,label){
+ button.replaceChildren(settingIcon(glyph),document.createTextNode(label))
+}
 function renderAssistant(){
  if(!assistantProfile)return;
  for(const kind of ['memory','skills','plugins']){
@@ -119,10 +152,11 @@ function renderAssistant(){
    const row=document.createElement('div');row.className='assistant-entry';
    const copy=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('span');
    title.textContent=(kind==='plugins'?'/':'')+entry.name;detail.textContent=(entry.enabled?'Activé':'Désactivé')+' · '+entry.content.slice(0,160);
-   copy.append(title,detail);
+   const text=document.createElement('div');text.className='assistant-entry-copy';text.append(title,detail);
+   copy.className='assistant-entry-heading';copy.append(settingIcon(kind==='memory'?'memory':kind==='skills'?'skills':'plugin'),text);
    const actions=document.createElement('div');actions.className='line wrap';
-   const edit=document.createElement('button');edit.type='button';edit.textContent='Modifier';edit.onclick=()=>openAssistantEditor(kind,entry);
-   const remove=document.createElement('button');remove.type='button';remove.className='quiet';remove.textContent='Supprimer';
+   const edit=document.createElement('button');edit.type='button';settingButton(edit,'edit','Modifier');edit.onclick=()=>openAssistantEditor(kind,entry);
+   const remove=document.createElement('button');remove.type='button';remove.className='quiet';settingButton(remove,'trash','Supprimer');
    remove.onclick=()=>{if(confirm('Supprimer définitivement cet élément ? Les discussions existantes restent intactes.'))assistantChange({kind,action:'remove',id:entry.id})};
    actions.append(edit,remove);row.append(copy,actions);list.append(row);
   }
@@ -155,22 +189,32 @@ for(const kind of ['skills','plugins'])$(kind+'-import').onchange=async e=>{
 };
 $('prompt').addEventListener('input',controls);
 $('webui-address').textContent=location.origin+'/';
-$('webui-copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+'/');$('webui-copy').textContent='Lien copié'}catch{assistantStatus('Adresse : '+location.origin+'/')}};
+$('webui-copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+'/');settingButton($('webui-copy'),'check','Lien copié')}catch{assistantStatus('Adresse : '+location.origin+'/')}};
 $('update-auto').checked=preference('auto-updates','true')!=='false';
 $('update-auto').onchange=()=>{
  savePreference('auto-updates',String($('update-auto').checked));
- if($('update-auto').checked){autoUpdateStarted=false;autoCheck()}
+ if($('update-auto').checked){autoUpdateNext=0;autoCheck()}else{clearTimeout(autoUpdateTimer);renderUpdateBanner()}
 };
+function scheduleAutoCheck(){
+ clearTimeout(autoUpdateTimer);
+ if(!$('update-auto').checked||document.hidden)return;
+ autoUpdateTimer=setTimeout(autoCheck,Math.max(500,autoUpdateNext-Date.now()))
+}
 function autoCheck(){
- if(!token||autoUpdateStarted||busy()||updateWorking||!$('update-auto').checked||navigator.onLine===false)return;
- autoUpdateStarted=true;void checkUpdate(true)
+ if(!token||!$('update-auto').checked||document.hidden)return;
+ if(navigator.onLine===false){autoUpdateNext=Date.now()+60000;scheduleAutoCheck();return}
+ if(updateWorking){autoUpdateNext=Date.now()+30000;scheduleAutoCheck();return}
+ if(Date.now()<autoUpdateNext){scheduleAutoCheck();return}
+ void checkUpdate(true)
 }
 $('update-check').onclick=()=>checkUpdate(false);
+$('update-strip-check').onclick=()=>checkUpdate(false);
 $('update-download').onclick=downloadUpdate;
 $('update-apply').onclick=applyUpdate;
 $('banner-action').onclick=()=>updateStaged&&candidateVersion()===updateStaged?applyUpdate():downloadUpdate();
 $('banner-dismiss').onclick=()=>{savePreference('dismissed-update',candidateVersion());renderUpdateBanner()};
-window.addEventListener('online',autoCheck);
+window.addEventListener('online',()=>{autoUpdateNext=0;autoCheck()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoCheck();else clearTimeout(autoUpdateTimer)});
 function selectKind(k){kind=k;document.body.dataset.kind=k;for(const b of document.querySelectorAll('[data-kind]'))if(b.tagName==='BUTTON'){b.classList.toggle('selected',b.dataset.kind===k);b.setAttribute('aria-pressed',String(b.dataset.kind===k))}$('heading').textContent=config[k][0];$('subtitle').textContent=config[k][1];$('text-settings').hidden=!textMode();$('media-settings').hidden=textMode();$('models').required=textMode();$('attachments').hidden=!textMode();$('attachment').value='';$('prompt').value='';$('transcript').textContent='';if(token)outputs();$('workflow').value='';$('trusted').checked=false;msg('');controls()}
 const appHeader = document.querySelector('.app-chrome');
 new ResizeObserver(() => {

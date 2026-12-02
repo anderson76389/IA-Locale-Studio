@@ -85,14 +85,14 @@ final class MobileChrome {
         row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(c,12),dp(c,12),dp(c,10),dp(c,12));
         row.setMinimumHeight(dp(c,60));
-        row.setBackground(ripple(c,Color.TRANSPARENT,18));
-        row.setFocusable(true);row.setClickable(true);
+        row.setBackground(action==null?round(c,18,Color.TRANSPARENT):ripple(c,Color.TRANSPARENT,18));
+        row.setFocusable(true);row.setClickable(action!=null);
         row.setContentDescription(title);
         if(android.os.Build.VERSION.SDK_INT>=30&&!description.isEmpty())row.setStateDescription(description);
-        row.setOnClickListener(v->action.run());
+        if(action!=null)row.setOnClickListener(v->action.run());
         LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(dp(c,40),dp(c,40));
         badge.setMarginEnd(dp(c,12));
-        row.addView(ornament(c,glyph,PRIMARY,SELECTED),badge);
+        row.addView(settingIcon(c,glyph),badge);
         LinearLayout labels=new LinearLayout(c);labels.setOrientation(LinearLayout.VERTICAL);
         labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         TextView heading=new TextView(c);heading.setText(title);heading.setTextColor(TEXT);heading.setTextSize(15);
@@ -104,8 +104,26 @@ final class MobileChrome {
             labels.addView(detail,new LinearLayout.LayoutParams(-1,-2));
         }
         row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-        row.addView(ornament(c,"chevron",MUTED,Color.TRANSPARENT),new LinearLayout.LayoutParams(dp(c,30),dp(c,40)));
+        if(action!=null)row.addView(ornament(c,"chevron",MUTED,Color.TRANSPARENT),new LinearLayout.LayoutParams(dp(c,30),dp(c,40)));
         return row;
+    }
+    /** Accent-tinted, vector pictograms shared by all settings screens. */
+    static View settingIcon(Context c,String glyph){
+        int ink=PRIMARY,fill=SELECTED;
+        switch(glyph){
+            case "cpu":case "gauge":case "bolt":case "test":
+                ink=light?0xff285f74:0xff9ed5eb;fill=light?0xffd9ecf4:0xff243b48;break;
+            case "shield":case "lock":case "storage":case "check":
+                ink=light?0xff236b50:0xffa0daba;fill=light?0xffdaefe4:0xff253c34;break;
+            case "skills":case "book":case "sparkles":case "sun":
+                ink=light?0xff80520c:0xfff0cc91;fill=light?0xfff6e8d0:0xff493b2c;break;
+            case "trash":case "stop":
+                ink=light?0xff9e3f47:0xffffb2b7;fill=light?0xfff5e0e3:0xff482e35;break;
+            default:break;
+        }
+        View view=ornament(c,glyph,ink,fill);
+        view.setTag("settings-icon:"+glyph);
+        return view;
     }
     private static final class Icon extends Button {
         private final String glyph;
@@ -168,8 +186,68 @@ final class MobileChrome {
                     canvas.drawRoundRect(9,3,15,14,3,3,p);canvas.drawArc(6,7,18,18,0,180,false,p);line(canvas,12,18,12,22);line(canvas,9,22,15,22);break;
                 case "globe":
                     canvas.drawCircle(12,12,9,p);canvas.drawOval(8,3,16,21,p);line(canvas,3,12,21,12);break;
+                case "memory":
+                    // Two mirrored lobes and a central neural junction.
+                    Path brain=new Path();brain.moveTo(12,5);brain.cubicTo(8,1,4,5,5,9);brain.cubicTo(1,11,3,16,6,16);brain.cubicTo(5,21,10,23,12,18);brain.cubicTo(14,23,19,21,18,16);brain.cubicTo(21,16,23,11,19,9);brain.cubicTo(20,5,16,1,12,5);brain.close();canvas.drawPath(brain,p);
+                    line(canvas,12,5,12,18);poly(canvas,7,9,10,11,7,14);poly(canvas,17,9,14,11,17,14);break;
+                case "skills":
+                    canvas.drawRoundRect(5,3,19,21,2.5f,2.5f,p);poly(canvas,8,7,10,9,13,6);line(canvas,8,13,16,13);line(canvas,8,17,14,17);break;
+                case "plugin":
+                    Path puzzle=new Path();puzzle.moveTo(4,4);puzzle.lineTo(9,4);puzzle.cubicTo(8,0,15,0,14,4);puzzle.lineTo(20,4);puzzle.lineTo(20,9);puzzle.cubicTo(24,8,24,15,20,14);puzzle.lineTo(20,20);puzzle.lineTo(15,20);puzzle.cubicTo(16,16,9,16,10,20);puzzle.lineTo(4,20);puzzle.lineTo(4,14);puzzle.cubicTo(8,15,8,8,4,9);puzzle.close();canvas.drawPath(puzzle,p);break;
+                case "palette":
+                    Path palette=new Path();palette.moveTo(13,21);palette.cubicTo(3,22,0,13,4,7);palette.cubicTo(10,-1,22,3,21,12);palette.cubicTo(20,16,15,13,14,16);palette.cubicTo(12,19,16,20,13,21);palette.close();canvas.drawPath(palette,p);
+                    p.setStyle(Paint.Style.FILL);for(float[] dot:new float[][]{{7,9},{12,6},{17,9},{6,14}})canvas.drawCircle(dot[0],dot[1],1.45f,p);break;
+                case "browser":
+                    canvas.drawRoundRect(3,4,21,20,3,3,p);line(canvas,3,9,21,9);p.setStyle(Paint.Style.FILL);canvas.drawCircle(6.5f,6.6f,1,p);canvas.drawCircle(9.8f,6.6f,1,p);p.setStyle(Paint.Style.STROKE);poly(canvas,8,13,6,15,8,17);poly(canvas,16,13,18,15,16,17);break;
+                case "update":
+                    canvas.drawArc(3,3,21,21,-45,180,false,p);canvas.drawArc(3,3,21,21,135,180,false,p);
+                    poly(canvas,21,2,21,8,15,8);poly(canvas,3,22,3,16,9,16);break;
+                case "sun":
+                    canvas.drawCircle(12,12,4.7f,p);for(int i=0;i<8;i++){double a=i*Math.PI/4;line(canvas,(float)(12+7.5*Math.cos(a)),(float)(12+7.5*Math.sin(a)),(float)(12+10.2*Math.cos(a)),(float)(12+10.2*Math.sin(a)));}break;
+                case "moon":
+                    Path moon=new Path();moon.moveTo(13,3);moon.cubicTo(5,3,2,10,5,16);moon.cubicTo(8,23,18,22,21,14);moon.cubicTo(14,17,8,9,13,3);moon.close();canvas.drawPath(moon,p);break;
+                case "oled":
+                    canvas.drawRoundRect(5,2.5f,19,21.5f,3,3,p);canvas.drawRoundRect(8,6,16,16,1.3f,1.3f,p);p.setStyle(Paint.Style.FILL);canvas.drawCircle(12,19,1,p);break;
+                case "calculator":
+                    canvas.drawRoundRect(5,2.5f,19,21.5f,2,2,p);canvas.drawRoundRect(8,6,16,9,1,1,p);p.setStyle(Paint.Style.FILL);for(int x=8;x<=16;x+=4)for(int y=13;y<=18;y+=5)canvas.drawCircle(x,y,1,p);break;
+                case "calendar":
+                    canvas.drawRoundRect(3,5,21,21,3,3,p);line(canvas,3,10,21,10);line(canvas,8,3,8,7);line(canvas,16,3,16,7);p.setStyle(Paint.Style.FILL);canvas.drawCircle(8,14,1.3f,p);canvas.drawCircle(12,14,1.3f,p);canvas.drawCircle(16,14,1.3f,p);canvas.drawCircle(8,18,1.3f,p);break;
+                case "text":
+                    line(canvas,4,5,20,5);line(canvas,12,5,12,19);line(canvas,8,19,16,19);line(canvas,4,5,4,8);line(canvas,20,5,20,8);break;
+                case "trash":
+                    line(canvas,4,6,20,6);poly(canvas,9,6,9,3,15,3,15,6);poly(canvas,6,6,7,21,17,21,18,6);line(canvas,10,10,10.5f,17);line(canvas,14,10,13.5f,17);break;
+                case "file":
+                    poly(canvas,5,3,14,3,19,8,19,21,5,21,5,3);poly(canvas,14,3,14,8,19,8);line(canvas,8,13,16,13);line(canvas,8,17,15,17);break;
+                case "import":
+                    poly(canvas,5,3,14,3,19,8,19,21,5,21,5,15);poly(canvas,14,3,14,8,19,8);line(canvas,2,12,13,12);poly(canvas,9,8,13,12,9,16);break;
+                case "copy":
+                    canvas.drawRoundRect(8,8,21,21,2,2,p);poly(canvas,16,5,16,3,3,3,3,16,5,16);break;
+                case "link":
+                    canvas.drawArc(3,7,13,17,45,270,false,p);canvas.drawArc(11,7,21,17,225,270,false,p);line(canvas,9,12,15,12);break;
+                case "play":
+                    poly(canvas,7,3,20,12,7,21,7,3);break;
+                case "stop":
+                    canvas.drawRoundRect(5,5,19,19,2,2,p);break;
+                case "external":
+                    poly(canvas,13,3,21,3,21,11);line(canvas,21,3,10,14);poly(canvas,10,4,4,4,4,20,20,20,20,14);break;
+                case "gauge":
+                    canvas.drawArc(3,4,21,22,180,180,false,p);line(canvas,3,13,3,18);line(canvas,21,13,21,18);line(canvas,12,13,17,8);canvas.drawCircle(12,13,1.5f,p);line(canvas,6,18,18,18);break;
+                case "bolt":
+                    poly(canvas,13,2,5,13,11,13,10,22,19,10,13,10,13,2);break;
+                case "test":
+                    poly(canvas,9,3,15,3,15,10,20,19,19,21,5,21,4,19,9,10,9,3);line(canvas,7,15,17,15);break;
+                case "storage":
+                    canvas.drawRoundRect(3,5,21,19,3,3,p);line(canvas,3,14,21,14);p.setStyle(Paint.Style.FILL);canvas.drawCircle(7,16.5f,1,p);canvas.drawCircle(11,16.5f,1,p);break;
+                case "chat":
+                    poly(canvas,3,4,21,4,21,17,10,17,5,21,5,17,3,17,3,4);line(canvas,7,8,17,8);line(canvas,7,12,15,12);break;
+                case "lock":
+                    canvas.drawRoundRect(5,10,19,21,3,3,p);canvas.drawArc(8,2,16,15,180,180,false,p);line(canvas,8,8.5f,8,10);line(canvas,16,8.5f,16,10);line(canvas,12,14,12,17);break;
+                case "book":
+                    poly(canvas,3,5,8,4,12,7,16,4,21,5,21,19,16,18,12,21,8,18,3,19,3,5);line(canvas,12,7,12,21);break;
+                case "sparkles":
+                    poly(canvas,12,3,14,9,20,11,14,13,12,20,10,13,4,11,10,9,12,3);line(canvas,20,3,20,7);line(canvas,18,5,22,5);break;
                 default:
-                    line(canvas,5,12,19,12);break;
+                    canvas.drawCircle(12,12,8,p);line(canvas,12,11,12,16);p.setStyle(Paint.Style.FILL);canvas.drawCircle(12,8,1,p);break;
             }
             canvas.restoreToCount(save);
         }

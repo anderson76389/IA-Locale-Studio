@@ -38,6 +38,8 @@ def run():
             line=server.stdout.readline();url=line.split('http://localhost:')[1].strip();url='http://127.0.0.1:'+url;wait_url(url)
             with sync_playwright() as p:
                 browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),args=['--no-sandbox']);page=browser.new_page(accept_downloads=True);errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.route('**/api/update/check',lambda route:route.fulfill(json={'current':'0.2.40','latest':'0.2.40','available':False,'size':7400000}));page.goto(url);page.locator('#models option[value="local:1"]').wait_for(state='attached')
+                expect(page.locator('#update-status-strip')).to_be_visible()
+                expect(page.locator('#update-strip-check')).to_be_visible()
                 tab_bar = page.get_by_role('navigation', name='Création')
                 expect(tab_bar.get_by_role('button', pressed=True)).to_have_text('✎Texte')
                 assert 'blur(' in tab_bar.evaluate('(bar) => getComputedStyle(bar).backdropFilter')
@@ -121,16 +123,37 @@ def run():
                     expect(page.locator('#files')).to_contain_text(f'creation-001.{suffix}', timeout=10000)
                     print(f'PASS atelier {kind} avec moteur simulé')
                 page.locator('#settings').click()
+                # Every settings action, category, toggle and file import
+                # has a locally bundled, non-interactive vector pictogram.
+                expect(page.locator('#settings svg[data-glyph="settings"]')).to_have_count(1)
+                for selector in ['#dialog button','#dialog summary','#dialog .settings-row input[type=checkbox]','#dialog .tool-row input[type=checkbox]','#dialog input[type=file]']:
+                    for control in page.locator(selector).all():
+                        target=control.locator('xpath=..') if control.evaluate('(e) => e.tagName==="INPUT"') else control
+                        assert target.locator('svg.setting-icon').count()==1, (selector,target.inner_text())
+                assert page.locator('#dialog .settings-content svg.setting-icon').count()>=40
+                symbols=page.evaluate("async () => new DOMParser().parseFromString(await (await fetch('settings-icons.svg')).text(),'image/svg+xml').querySelectorAll('symbol').length")
+                assert symbols>=25,symbols
+                for w,h in [(1440,900),(768,1024),(390,844),(320,720)]:
+                    page.set_viewport_size({'width':w,'height':h})
+                    assert page.locator('#dialog').evaluate('(e)=>e.scrollWidth<=e.clientWidth+1'),(w,h)
+                page.set_viewport_size({'width':1200,'height':900})
+                print('PASS icônes SVG locales de tous les réglages et adaptation 320–1440 px')
                 page.on('dialog',lambda d:d.accept())
                 for theme,color in [('light','rgb(248, 247, 251)'),('oled','rgb(0, 0, 0)'),('dark','rgb(18, 20, 23)')]:
                     page.locator('#theme-select').select_option(theme)
                     expect(page.locator('html')).to_have_attribute('data-theme',theme)
+                    expect(page.locator('#selected-theme-icon svg')).to_have_attribute('data-glyph',{'light':'sun','oled':'oled','dark':'moon'}[theme])
+                    expect(page.locator('#dialog .assistant-category summary svg').first).to_be_visible()
+                    assert page.locator('#dialog .assistant-category summary svg').first.evaluate('(s)=>s.getBBox().width>0'),theme
                     if theme!='dark':assert page.evaluate('getComputedStyle(document.body).backgroundColor')==color
                 page.locator('#memory-add').click()
                 page.locator('#assistant-name').fill('Préférence de test')
                 page.locator('#assistant-content').fill('Réponds en français')
                 page.locator('#assistant-editor button[type=submit]').click()
                 expect(page.locator('#memory-items')).to_contain_text('Réponds en français')
+                expect(page.locator('#memory-items .assistant-entry-heading svg')).to_have_attribute('data-glyph','memory')
+                expect(page.locator('#memory-items button svg[data-glyph=edit]')).to_have_count(1)
+                expect(page.locator('#memory-items button svg[data-glyph=trash]')).to_have_count(1)
                 page.locator('#memory-enabled').uncheck()
                 expect(page.locator('#memory-enabled')).not_to_be_checked()
                 page.locator('#memory-enabled').check()

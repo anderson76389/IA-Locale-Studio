@@ -23,11 +23,13 @@ import java.util.Set;
 
 final class ReleaseUpdate {
     static final class Offer {
-        final String current,version;
+        final String current,version,certificate;
         final long size;
         final boolean available;
-        Offer(String current,String version,long size){
-            this.current=current;this.version=version;this.size=size;available=UpdateMetadata.newer(version,current);
+        Offer(String current,String version,long size){this(current,version,size,"");}
+        Offer(String current,String version,long size,String certificate){
+            this.current=current;this.version=version;this.size=size;this.certificate=certificate;
+            available=UpdateMetadata.newer(version,current);
         }
     }
     private ReleaseUpdate(){}
@@ -40,6 +42,8 @@ final class ReleaseUpdate {
             if(!UpdateMetadata.allowed(address))throw new IOException("Adresse de mise à jour refusée.");
             HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(12000);c.setReadTimeout(25000);
+            c.setUseCaches(false);
+            if(address.startsWith("https://api.github.com/"))c.setRequestProperty("Cache-Control","no-cache");
             c.setRequestProperty("User-Agent","Claude-local-updater");
             c.setRequestProperty("Accept",address.startsWith("https://api.github.com/")?"application/vnd.github+json":"application/octet-stream");
             int status;
@@ -73,12 +77,22 @@ final class ReleaseUpdate {
             if(UpdateMetadata.CHECKSUM.equals(name)&&bytes>0&&bytes<=16384)checks++;
         }
         if(files!=1||checks!=1||size<=0||size>UpdateMetadata.MAX_BYTES)throw new IOException("Fichiers de release invalides.");
-        return new Offer(current(context),tag.substring(1),size);
+        return new Offer(current(context),tag.substring(1),size,UpdateMetadata.announcedCertificate(r.optString("body","")));
     }
     private static String hex(byte[] value){
         StringBuilder s=new StringBuilder(value.length*2);
         for(byte b:value)s.append(Character.forDigit((b&255)>>4,16)).append(Character.forDigit(b&15,16));
         return s.toString();
+    }
+    static String installedCertificate(Context c){
+        try{
+            PackageManager pm=c.getPackageManager();
+            int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
+            PackageInfo p=pm.getPackageInfo(c.getPackageName(),flags);
+            Signature[] signatures=Build.VERSION.SDK_INT>=28?(p.signingInfo==null?null:p.signingInfo.getApkContentsSigners()):p.signatures;
+            if(signatures==null||signatures.length!=1)return "";
+            return hex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray()));
+        }catch(Exception e){return "";}
     }
     private static File dir(Context c){return new File(c.getCacheDir(),"claude-updates");}
     static File stagedFile(Context c){return new File(dir(c),"verified.apk");}
