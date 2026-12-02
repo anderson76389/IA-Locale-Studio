@@ -53,4 +53,19 @@ final class UpdateMetadata {
         return result;
     }
     static boolean validDigest(String value){return value!=null&&HASH.matcher(value).matches();}
+    static String announcedCertificate(String notes){
+        if(notes==null)return "";
+        String found="";
+        for(String line:notes.split("\\r?\\n")){
+            Matcher m=Pattern.compile("^Android certificate \\((?:debug|production)\\): ([a-fA-F0-9]{64})$").matcher(line.trim());
+            if(!m.matches())continue;
+            String value=m.group(1).toLowerCase(Locale.ROOT);
+            if(!found.isEmpty()&&!found.equals(value))return "";
+            found=value;
+        }
+        return found;
+    }
+    static boolean certificateMismatch(String installed,String announced){
+        return validDigest(installed)&&validDigest(announced)&&!installed.equalsIgnoreCase(announced);
+    }
 }

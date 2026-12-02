@@ -58,7 +58,17 @@ public final class MainActivity extends Activity {
     private String installedVersion="";
     private int updatePercent;
     private boolean checkingUpdate,manualUpdateCheck,stagedRead;
-    private long lastAutomaticCheck=-1;
+    private long nextAutomaticCheck=0;
+    private String updateCheckError="",installedCertificate="";
+    private boolean updateMetadataRead,updateChecked;
+    private ConnectivityManager.NetworkCallback updateNetworkCallback;
+    private final Runnable updateTick=()->{if(foreground&&!isDestroyed())requestUpdateCheck(false);};
+    private final Runnable updateNetworkTick=()->{
+        if(!foreground||isDestroyed())return;
+        if(connection!=null)refreshNetwork();
+        if(hasInternetRoute()&&!updateChecked&& !checkingUpdate)nextAutomaticCheck=0;
+        requestUpdateCheck(false);
+    };
     private boolean nativeReady=false,busy=false, code=false;
     private Personalization personal;
     private boolean reopenAppearance;
@@ -1327,8 +1337,24 @@ public final class MainActivity extends Activity {
         String phase=active?updatePhase:version.equals(stagedUpdateVersion)&&!version.isEmpty()?"ready":"available";
         String detail=active?("downloading".equals(phase)?updatePercent+" %":"Contrôle de la signature"):"ready".equals(phase)?"APK téléchargé · contrôle avant installation":
             availableUpdate!=null&&version.equals(availableUpdate.version)?String.format(java.util.Locale.FRANCE,"%.1f Mo",availableUpdate.size/1000000.0):"";
+        if(!visible){
+            String status=checkingUpdate?"Recherche de la dernière version…":
+                !autoUpdates()?"Recherche automatique désactivée":
+                !version.isEmpty()?"Claude "+version+" · mise à jour ignorée":
+                !updateCheckError.isEmpty()?"Recherche indisponible · réessayer":
+                !hasInternetRoute()?"Hors ligne · rechercher plus tard":
+                updateChecked?"Claude "+installedVersion+" · à jour":"Claude "+installedVersion+" · vérifier";
+            updateBanner.renderStatus(status,!checkingUpdate);return;
+        }
+        if(!active&&"available".equals(phase)&&signatureMismatch()){
+            phase="incompatible";detail="Certificat Android différent · installation à vérifier";
+        }
         if(!active&&!updateError.isEmpty())detail=updateError;
-        updateBanner.render(visible,version,phase,detail,updatePercent,!busy&&!loadingConversation);
+        updateBanner.render(true,version,phase,detail,updatePercent,!busy&&!loadingConversation);
+    }
+    private boolean signatureMismatch(){
+        return availableUpdate!=null&&availableUpdate.version.equals(bannerVersion())&&
+            UpdateMetadata.certificateMismatch(installedCertificate,availableUpdate.certificate);
     }
     private void dismissUpdateBanner(){
         if(!"downloading".equals(updatePhase)&&!"verifying".equals(updatePhase)){
@@ -1340,11 +1366,22 @@ public final class MainActivity extends Activity {
         if("downloading".equals(updatePhase)){
             cancelled.set(true);state.setText("Annulation du téléchargement…");return;
         }
-        if(busy||loadingConversation)return;
         String version=bannerVersion();
+        if(!UpdateBannerPolicy.show(version,getPreferences(0).getString("dismissed-update",""),false)){
+            requestUpdateCheck(true);return;
+        }
+        if(busy||loadingConversation)return;
         if(!version.isEmpty()&&version.equals(stagedUpdateVersion)){installVerifiedUpdate();return;}
         if(availableUpdate!=null&&availableUpdate.available&&version.equals(availableUpdate.version)){
             ReleaseUpdate.Offer chosen=availableUpdate;
+            if(signatureMismatch()){
+                new android.app.AlertDialog.Builder(this).setTitle("Claude "+chosen.version+" disponible")
+                    .setMessage("Le certificat annoncé pour cette release diffère de celui installé. Android risque de refuser la mise à jour. Ne désinstallez pas Claude : vos modèles et conversations pourraient être effacés. Une clé de signature permanente est nécessaire.")
+                    .setPositiveButton("Voir la release",(a,b)->{
+                        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/"+UpdateMetadata.REPO+"/releases/tag/v"+chosen.version)));}
+                        catch(Exception e){Toast.makeText(this,"Navigateur indisponible",Toast.LENGTH_SHORT).show();}
+                    }).setNegativeButton("Fermer",null).show();return;
+            }
             new android.app.AlertDialog.Builder(this).setTitle("Claude "+chosen.version)
                 .setMessage(String.format(java.util.Locale.FRANCE,"%.1f Mo · Télécharger le nouvel APK sans effacer les données ?",chosen.size/1000000.0))
                 .setPositiveButton("Télécharger",(a,b)->downloadUpdate(chosen)).setNegativeButton("Plus tard",null).show();
@@ -1358,57 +1395,114 @@ public final class MainActivity extends Activity {
         TextView version=label("Claude "+installedVersion,22);version.setPadding(dp(16),dp(14),dp(16),dp(14));app.addView(version);
         LinearLayout actions=group(list,"Rechercher et installer");
         row(actions,"refresh","Rechercher une mise à jour","Afficher la dernière version en bannière",()->{dialog.dismiss();checkForUpdate();});
+        String candidate=bannerVersion();
+        if(!candidate.isEmpty())row(actions,"update","Claude "+candidate,"Afficher la bannière de cette version",()->{
+            getPreferences(0).edit().remove("dismissed-update").apply();refreshUpdateBanner();dialog.dismiss();
+        });
+        if(!updateCheckError.isEmpty())personalNote(list,"Dernière recherche : "+updateCheckError);
         if(ReleaseUpdate.hasStaged(this))row(actions,"download","Installer la mise à jour téléchargée","Vérifier l’APK avant installation",()->{dialog.dismiss();installVerifiedUpdate();});
         LinearLayout preferences=group(list,"Préférences");
-        Switch automatic=new Switch(this);
-        automatic.setText("Recherche automatique");automatic.setTextSize(15);automatic.setTextColor(MobileChrome.TEXT);
-        automatic.setPadding(dp(16),dp(13),dp(16),dp(13));automatic.setMinHeight(dp(60));automatic.setChecked(autoUpdates());
-        automatic.setOnCheckedChangeListener((b,enabled)->{
+        personalSwitch(preferences,"update","Recherche automatique",autoUpdates(),enabled->{
             getPreferences(0).edit().putBoolean("auto-updates",enabled).apply();
-            if(enabled){lastAutomaticCheck=-1;requestUpdateCheck(false);}
+            ui.removeCallbacks(updateTick);
+            if(enabled){nextAutomaticCheck=0;requestUpdateCheck(false);}
+            else refreshUpdateBanner();
         });
-        preferences.addView(automatic,new LinearLayout.LayoutParams(-1,-2));
-        TextView info=MobileChrome.caption(this,"La recherche automatique vérifie GitHub au démarrage. Aucun téléchargement ni installation automatique.",13);
+        TextView info=MobileChrome.caption(this,"Vérification au démarrage, au retour du réseau et pendant l’utilisation. Aucun téléchargement ni installation automatique.",13);
         info.setPadding(dp(10),dp(13),dp(10),0);list.addView(info);
         showFullPage(dialog);
     }
 
     private void checkForUpdate(){requestUpdateCheck(true);}
+    private void scheduleUpdateCheck(long delay){
+        ui.removeCallbacks(updateTick);
+        if(foreground&&!isDestroyed()&&autoUpdates())ui.postDelayed(updateTick,Math.max(300,delay));
+    }
+    private void readUpdateMetadata(){
+        if(updateMetadataRead)return;
+        updateMetadataRead=true;
+        updateChecks.execute(()->{
+            String saved=ReleaseUpdate.stagedVersion(this);
+            String certificate=ReleaseUpdate.installedCertificate(this);
+            android.content.SharedPreferences pref=getPreferences(0);
+            long checked=pref.getLong("update-cache-time",0),size=pref.getLong("update-cache-size",0);
+            String version=pref.getString("update-cache-version",""),cert=pref.getString("update-cache-certificate","");
+            ReleaseUpdate.Offer cached=UpdateBannerPolicy.cacheValid(checked,System.currentTimeMillis())&&UpdateMetadata.version(version)!=null&&size>0&&size<=UpdateMetadata.MAX_BYTES?
+                new ReleaseUpdate.Offer(installedVersion,version,size,cert):null;
+            ui.post(()->{
+                if(isDestroyed())return;
+                installedCertificate=certificate;
+                if(stagedUpdateVersion.isEmpty())stagedUpdateVersion=saved;
+                if(availableUpdate==null&&cached!=null){availableUpdate=cached;updateChecked=true;}
+                refreshUpdateBanner();
+            });
+        });
+    }
     private void requestUpdateCheck(boolean manual){
         if(isDestroyed())return;
-        if(!stagedRead){
-            stagedRead=true;
-            updateChecks.execute(()->{
-                String saved=ReleaseUpdate.stagedVersion(this);
-                ui.post(()->{if(!isDestroyed()){stagedUpdateVersion=saved;refreshUpdateBanner();}});
-            });
+        readUpdateMetadata();
+        if(!manual&&(!foreground||!autoUpdates())){refreshUpdateBanner();return;}
+        if(manual){
+            getPreferences(0).edit().remove("dismissed-update").apply();
+            updateError="";updateCheckError="";
         }
-        if(busy||loadingConversation)return;
-        if(manual&&!hasInternetRoute()){state.setText("Connexion requise pour rechercher une mise à jour.");return;}
+        if(!hasInternetRoute()){
+            if(manual)updateCheckError="Connexion Internet nécessaire";
+            refreshUpdateBanner();scheduleUpdateCheck(UpdateBannerPolicy.OFFLINE_RETRY);return;
+        }
         long now=android.os.SystemClock.elapsedRealtime();
-        if(!manual&&!UpdateBannerPolicy.due(autoUpdates(),foreground,hasInternetRoute(),lastAutomaticCheck,now))return;
-        if(manual){manualUpdateCheck=true;state.setText("Recherche de la dernière version…");}
-        if(checkingUpdate)return;
-        checkingUpdate=true;lastAutomaticCheck=now;
+        if(!manual&&now<nextAutomaticCheck){scheduleUpdateCheck(nextAutomaticCheck-now);refreshUpdateBanner();return;}
+        if(manual)manualUpdateCheck=true;
+        if(checkingUpdate){refreshUpdateBanner();return;}
+        // This worker is independent of generation/model loading. Checking a
+        // small release document never reserves or interrupts the AI worker.
+        checkingUpdate=true;refreshUpdateBanner();
         updateChecks.execute(()->{
             ReleaseUpdate.Offer offer=null;String failure="";
             try{offer=ReleaseUpdate.check(this);}catch(Exception e){failure=e.getMessage()==null?"GitHub inaccessible":e.getMessage();}
             final ReleaseUpdate.Offer result=offer;final String error=failure;
+            if(result!=null)getPreferences(0).edit().putString("update-cache-version",result.version)
+                .putString("update-cache-certificate",result.certificate).putLong("update-cache-size",result.size)
+                .putLong("update-cache-time",System.currentTimeMillis()).apply();
             ui.post(()->{
                 if(isDestroyed())return;
                 boolean requested=manualUpdateCheck;manualUpdateCheck=false;checkingUpdate=false;
-                if(!requested&&!autoUpdates())return;
-                if(result!=null){
-                    availableUpdate=result;
-                    if(requested){
-                        getPreferences(0).edit().remove("dismissed-update").apply();
-                        updateError="";
-                        if(!busy)state.setText(result.available?"Claude "+result.version+" disponible.":"Claude est à jour.");
-                    }
-                    refreshUpdateBanner();
-                }else if(requested&&!busy)state.setText(error.isEmpty()?"Recherche terminée.":"Mise à jour · "+error);
+                long delay=UpdateBannerPolicy.delay(result!=null);
+                nextAutomaticCheck=android.os.SystemClock.elapsedRealtime()+delay;
+                if(requested||autoUpdates()){
+                    if(result!=null){availableUpdate=result;updateChecked=true;updateCheckError="";}
+                    else{updateChecked=false;updateCheckError=error.isEmpty()?"GitHub inaccessible":error;}
+                }
+                refreshUpdateBanner();scheduleUpdateCheck(delay);
+                if(requested&&!busy){
+                    if(result!=null)Toast.makeText(this,result.available?"Nouvelle version disponible":"Claude est à jour",Toast.LENGTH_SHORT).show();
+                    else Toast.makeText(this,"Recherche indisponible : "+updateCheckError,Toast.LENGTH_LONG).show();
+                }
             });
         });
+    }
+    private void registerUpdateNetwork(){
+        if(updateNetworkCallback!=null)return;
+        ConnectivityManager manager=(ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);
+        if(manager==null)return;
+        ConnectivityManager.NetworkCallback cb=new ConnectivityManager.NetworkCallback(){
+            private void changed(){
+                ui.removeCallbacks(updateNetworkTick);ui.postDelayed(updateNetworkTick,500);
+            }
+            @Override public void onAvailable(Network n){changed();}
+            @Override public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){changed();}
+            @Override public void onLost(Network n){changed();}
+        };
+        try{manager.registerDefaultNetworkCallback(cb);updateNetworkCallback=cb;}
+        catch(Exception ignored){}
+    }
+    private void unregisterUpdateNetwork(){
+        ui.removeCallbacks(updateTick);ui.removeCallbacks(updateNetworkTick);
+        ConnectivityManager.NetworkCallback cb=updateNetworkCallback;updateNetworkCallback=null;
+        if(cb!=null)try{
+            ConnectivityManager manager=(ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);
+            if(manager!=null)manager.unregisterNetworkCallback(cb);
+        }catch(Exception ignored){}
     }
 
     private void downloadUpdate(ReleaseUpdate.Offer offer){
@@ -1599,10 +1693,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();foreground=true;if(connection!=null)refreshNetwork();if(activeStream!=null)signalStream();
-        ui.postDelayed(()->{if(foreground&&!isDestroyed())requestUpdateCheck(false);},800);
+        registerUpdateNetwork();readUpdateMetadata();scheduleUpdateCheck(300);
     }
     @Override protected void onStop(){
-        foreground=false;
+        foreground=false;unregisterUpdateNetwork();
         clearFollow();
         if(player!=null){player.release();player=null;}
         if(videoPreview!=null&&videoPreview.isPlaying())videoPreview.pause();
@@ -1769,7 +1863,7 @@ public final class MainActivity extends Activity {
     private void finishJob(String s){if(isDestroyed())return;busy=false;state.setText(s);refresh();}
     @Override protected void onDestroy(){
         cancelled.set(true);
-        foreground=false;
+        foreground=false;unregisterUpdateNetwork();
         closeWebServer();
         updateChecks.shutdownNow();
         clearFollow();
