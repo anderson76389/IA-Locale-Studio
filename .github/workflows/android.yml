@@ -87,6 +87,7 @@ jobs:
           trap 'rm -f "$keyfile"' EXIT
           printf '%s' "$IA_ANDROID_KEYSTORE_B64" | base64 --decode > "$keyfile"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$keyfile" --ks-key-alias "$IA_ANDROID_KEY_ALIAS" --ks-pass env:IA_ANDROID_KEYSTORE_PASSWORD --key-pass env:IA_ANDROID_KEY_PASSWORD --out dist/IA-Locale-Studio.apk android/app/build/outputs/apk/debug/app-debug.apk
+          printf "%s\n" production > dist/ANDROID-SIGNATURE-MODE
       - name: Vérifier APK et signature
         run: |
           mkdir -p dist
@@ -97,6 +98,10 @@ jobs:
           grep -E "versionCode='$((1000000 + GITHUB_RUN_NUMBER))'.*versionName='0[.]2[.]${GITHUB_RUN_NUMBER}'" "$RUNNER_TEMP/studio-badging.txt"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/IA-Locale-Studio.apk > "$RUNNER_TEMP/claude-certificate.txt"
           grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/claude-certificate.txt"
+          if [ ! -f dist/ANDROID-SIGNATURE-MODE ]; then printf "%s\n" debug > dist/ANDROID-SIGNATURE-MODE; fi
+          sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/claude-certificate.txt" > dist/ANDROID-CERTIFICATE-SHA256
+          grep -Ex '[0-9a-fA-F]{64}' dist/ANDROID-CERTIFICATE-SHA256
+          printf "%s\n" "0.2.${GITHUB_RUN_NUMBER}" > dist/ANDROID-VERSION
           python3 android/tests/check_apk_branding.py "$RUNNER_TEMP/studio-badging.txt" dist/IA-Locale-Studio.apk
           python3 - <<'PY'
           import zipfile
@@ -132,11 +137,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: |
-            python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk
-            if [ "${{ github.event_name }}" = "pull_request" ]; then
-              python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "0.2.$((GITHUB_RUN_NUMBER + 1))"
-            fi
+          script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "0.2.$((GITHUB_RUN_NUMBER + 1))"; }
       - name: Conserver les captures réelles de l’interface
         if: always()
         uses: actions/upload-artifact@v4
