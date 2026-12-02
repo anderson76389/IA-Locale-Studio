@@ -25,4 +25,37 @@
         <item name="android:textColorPrimary">#E6E5EC</item>
         <item name="android:textColorSecondary">#AEB2C0</item>
     </style>
+    <style name="ClaudeLightTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#60468E</item>
+        <item name="android:colorControlActivated">#60468E</item>
+        <item name="android:colorBackground">#F8F7FB</item>
+        <item name="android:windowBackground">#F8F7FB</item>
+        <item name="android:textColorPrimary">#24212C</item>
+        <item name="android:textColorSecondary">#605A6B</item>
+        <item name="android:statusBarColor">#F8F7FB</item>
+        <item name="android:navigationBarColor">#F8F7FB</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:alertDialogTheme">@style/ClaudeLightDialog</item>
+    </style>
+    <style name="ClaudeLightDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#60468E</item>
+        <item name="android:colorBackground">#E9E6F0</item>
+        <item name="android:windowBackground">@drawable/claude_dialog_light</item>
+        <item name="android:textColorPrimary">#24212C</item>
+        <item name="android:textColorSecondary">#605A6B</item>
+    </style>
+    <style name="ClaudeOledTheme" parent="ClaudeTheme">
+        <item name="android:colorBackground">#000000</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:alertDialogTheme">@style/ClaudeOledDialog</item>
+    </style>
+    <style name="ClaudeOledDialog" parent="ClaudeDialog">
+        <item name="android:colorBackground">#121217</item>
+        <item name="android:windowBackground">@drawable/claude_dialog_oled</item>
+    </style>
 </resources>

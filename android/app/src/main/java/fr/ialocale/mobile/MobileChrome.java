@@ -18,22 +18,32 @@ import android.widget.TextView;
 
 /** Independent native implementation of a compact, tonal chat interface. */
 final class MobileChrome {
-    static final int BACKGROUND=0xff121417;
-    static final int SURFACE=0xff191c22;
-    static final int CONTAINER=0xff22262e;
-    static final int CONTAINER_HIGH=0xff2b303a;
-    static final int TEXT=0xffe6e5ec;
-    static final int MUTED=0xffaeb2c0;
-    static final int PRIMARY=0xffc7b9f4;
-    static final int ON_PRIMARY=0xff2c2342;
-    static final int SELECTED=0xff39334b;
+    static int BACKGROUND=0xff121417,SURFACE=0xff191c22,CONTAINER=0xff22262e,
+        CONTAINER_HIGH=0xff2b303a,TEXT=0xffe6e5ec,MUTED=0xffaeb2c0,
+        PRIMARY=0xffc7b9f4,ON_PRIMARY=0xff2c2342,SELECTED=0xff39334b;
+    static boolean light;
+    static void applyTheme(String theme){
+        light="light".equals(theme);
+        boolean oled="oled".equals(theme);
+        BACKGROUND=light?0xfff8f7fb:oled?0xff000000:0xff121417;
+        SURFACE=light?0xffefedf5:oled?0xff0b0b0f:0xff191c22;
+        CONTAINER=light?0xffe9e6f0:oled?0xff121217:0xff22262e;
+        CONTAINER_HIGH=light?0xffded9e9:oled?0xff1d1b24:0xff2b303a;
+        TEXT=light?0xff24212c:0xffe6e5ec;
+        MUTED=light?0xff605a6b:0xffaeb2c0;
+        PRIMARY=light?0xff60468e:0xffc7b9f4;
+        ON_PRIMARY=light?0xffffffff:0xff2c2342;
+        SELECTED=light?0xffe0d6f4:oled?0xff272035:0xff39334b;
+    }
+    static int rippleColor(){return light?0x2060468e:0x24ffffff;}
+    static int separatorColor(){return light?0x19000000:0x20ffffff;}
     private MobileChrome(){}
     static int dp(Context c,float n){return Math.round(c.getResources().getDisplayMetrics().density*n);}
     static GradientDrawable round(Context c,int radius,int color){
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));return d;
     }
     static Drawable ripple(Context c,int color,int radius){
-        return new RippleDrawable(ColorStateList.valueOf(0x24ffffff),round(c,radius,color),round(c,radius,Color.WHITE));
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor()),round(c,radius,color),round(c,radius,Color.WHITE));
     }
     static void configure(Button b,int color,int ink,int radius){
         b.setAllCaps(false);
