@@ -16,6 +16,7 @@ final class UpdateBanner extends LinearLayout {
     private final Button primary,later,check;
     private final ProgressBar progress;
     private final Context context;
+    private boolean compact=false;
     UpdateBanner(Context c,Runnable action,Runnable dismiss){
         super(c);context=c;
         setOrientation(VERTICAL);
@@ -47,8 +48,11 @@ final class UpdateBanner extends LinearLayout {
     }
     private int dp(int value){return MobileChrome.dp(context,value);}
     void renderStatus(String message,boolean enabled){
-        setVisibility(VISIBLE);setPadding(dp(10),dp(2),dp(6),dp(2));
-        setBackground(MobileChrome.round(context,20,MobileChrome.SURFACE));
+        setVisibility(VISIBLE);
+        if(!compact){
+            compact=true;setPadding(dp(10),dp(2),dp(6),dp(2));
+            setBackground(MobileChrome.round(context,20,MobileChrome.SURFACE));
+        }
         if(!"Mises à jour".contentEquals(title.getText()))title.setText("Mises à jour");
         if(!message.contentEquals(detail.getText()))detail.setText(message);
         check.setVisibility(VISIBLE);check.setEnabled(enabled);
@@ -56,8 +60,11 @@ final class UpdateBanner extends LinearLayout {
     }
     void render(boolean visible,String version,String state,String message,int percent,boolean enabled){
         if(!visible){setVisibility(GONE);return;}
-        setVisibility(VISIBLE);setPadding(dp(12),dp(10),dp(10),dp(10));
-        setBackground(MobileChrome.round(context,24,MobileChrome.SELECTED));
+        setVisibility(VISIBLE);
+        if(compact){
+            compact=false;setPadding(dp(12),dp(10),dp(10),dp(10));
+            setBackground(MobileChrome.round(context,24,MobileChrome.SELECTED));
+        }
         check.setVisibility(GONE);later.setVisibility(VISIBLE);primary.setVisibility(VISIBLE);
         boolean downloading="downloading".equals(state),verifying="verifying".equals(state),ready="ready".equals(state);
         String heading=ready?"Mise à jour téléchargée":downloading?"Téléchargement de Claude":verifying?"Vérification de la mise à jour":"Mise à jour disponible";

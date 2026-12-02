@@ -53,6 +53,57 @@ assert adb("shell","getprop","ro.kernel.qemu").strip()=="1" or adb("shell","getp
 private("mkdir","-p","files")
 send("files/update-sentinel.txt",b"conversations-and-models-preserved")
 assert "discussions.db" in private("ls","databases")
+# Test a detected newer release BEFORE any APK has been downloaded. Seed
+# only the disposable emulator's private, previously verified metadata
+# cache, using the real locally built upgrade fixture version and size.
+# Disable network refresh here so a moving public release can't race the
+# deterministic UI test. The actual metadata network check runs separately.
+def configure_cached_offer(enabled):
+    adb("shell","am","force-stop",PKG)
+    private("mkdir","-p","shared_prefs")
+    path="shared_prefs/MainActivity.xml"
+    try:
+        root=ET.fromstring(private("cat",path))
+    except (subprocess.CalledProcessError,ET.ParseError):
+        root=ET.Element("map")
+    keys={"auto-updates","dismissed-update","update-cache-time","update-cache-version","update-cache-size","update-cache-certificate"}
+    for child in list(root):
+        if child.get("name") in keys:root.remove(child)
+    ET.SubElement(root,"boolean",name="auto-updates",value="false")
+    if enabled:
+        ET.SubElement(root,"long",name="update-cache-time",value=str(int(time.time()*1000)))
+        ET.SubElement(root,"long",name="update-cache-size",value=str(valid.stat().st_size))
+        ET.SubElement(root,"string",name="update-cache-version").text=target_version
+        # Deliberately different announced certificate (negative fixture).
+        ET.SubElement(root,"string",name="update-cache-certificate").text="0"*64
+    send(path,ET.tostring(root,encoding="utf-8",xml_declaration=True))
+    adb("shell","am","start","-W","-n",f"{PKG}/.MainActivity")
+    wait("Historique")
+
+configure_cached_offer(True)
+wait("Mise à jour disponible")
+wait("Certificat Android différent")
+wait("Voir la mise à jour")
+folder=Path("android-ui-screenshots");folder.mkdir(exist_ok=True)
+(folder/"15-banniere-avant-telechargement.png").write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=35))
+tap("Voir la mise à jour")
+wait("Ne désinstallez pas Claude")
+adb("shell","input","keyevent","4")
+tap("Ignorer cette version")
+wait("Vérifier les mises à jour")
+assert not any("Mise à jour disponible" in text for text,node in nodes())
+tap("Historique")
+tap("Paramètres")
+n=scroll_find("Mises à jour")
+l,t,r,b=map(int,re.findall(r"\d+",n["bounds"]))
+adb("shell","input","tap",str((l+r)//2),str((t+b)//2))
+n=scroll_find("Claude "+target_version)
+l,t,r,b=map(int,re.findall(r"\d+",n["bounds"]))
+adb("shell","input","tap",str((l+r)//2),str((t+b)//2))
+wait("Mise à jour disponible")
+print("PASS: cached newer-version banner before APK download, certificate warning, dismissal and redisplay",flush=True)
+configure_cached_offer(False)
+wait("Vérifier les mises à jour")
 # A validly signed archive with an incorrect checksum must be rejected.
 stage(valid,"0"*64)
 check_staged()

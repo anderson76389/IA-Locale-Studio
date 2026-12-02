@@ -174,3 +174,17 @@
 :root[data-theme=light] button.quiet,:root[data-theme=oled] button.quiet{background:transparent}
 :root[data-theme=light] .settings-row+.settings-row{border-top:1px solid var(--border)}
 @media(max-width:600px){.assistant-entry>div:first-child{flex-basis:100%}.import-control{flex-wrap:wrap}}
+
+/* Semantic icons and a compact, truthful update status when no offer exists. */
+.setting-icon{display:inline-block;vertical-align:middle;flex:0 0 auto;width:20px;height:20px;color:var(--accent)}
+.settings-section h3,.setting-label{display:flex;align-items:center;gap:8px}
+.settings-section h3>.setting-icon{width:26px;height:26px;padding:3px;background:var(--accent-bg,#39334b);border-radius:8px}
+.assistant-category summary>.setting-icon,.settings-details summary>.setting-icon{margin:0 8px 0 5px}
+.settings-actions button .setting-icon,.settings-row button .setting-icon{width:17px;height:17px;margin-right:6px}
+.settings-row label>.setting-icon{width:16px;height:16px;margin-right:4px}
+.update-status-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:1160px;margin:auto;padding:2px 16px 3px;color:var(--muted);font-size:12px}
+.update-status-strip[hidden]{display:none}
+.update-status-strip>span{display:flex;align-items:center;gap:7px;min-width:0}
+.update-status-strip .setting-icon{width:16px;height:16px}
+#update-strip-check{padding:4px 10px;min-height:32px;flex:none}
+@media(max-height:500px){.update-status-strip{padding:0 12px}#update-strip-check{min-height:28px;padding:2px 8px}}

@@ -57,16 +57,18 @@ public final class MainActivity extends Activity {
     private String stagedUpdateVersion="",updatePhase="",updateError="",activeUpdateVersion="";
     private String installedVersion="";
     private int updatePercent;
-    private boolean checkingUpdate,manualUpdateCheck,stagedRead;
+    private boolean checkingUpdate,manualUpdateCheck;
     private long nextAutomaticCheck=0;
     private String updateCheckError="",installedCertificate="";
-    private boolean updateMetadataRead,updateChecked;
+    private boolean updateMetadataRead,updateChecked,updateWasOnline;
     private ConnectivityManager.NetworkCallback updateNetworkCallback;
     private final Runnable updateTick=()->{if(foreground&&!isDestroyed())requestUpdateCheck(false);};
     private final Runnable updateNetworkTick=()->{
         if(!foreground||isDestroyed())return;
-        if(connection!=null)refreshNetwork();
-        if(hasInternetRoute()&&!updateChecked&& !checkingUpdate)nextAutomaticCheck=0;
+        if(this.connection!=null)refreshNetwork();
+        boolean online=hasInternetRoute();
+        if(online&&!updateWasOnline&&!checkingUpdate)nextAutomaticCheck=0;
+        updateWasOnline=online;
         requestUpdateCheck(false);
     };
     private boolean nativeReady=false,busy=false, code=false;
@@ -1693,7 +1695,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();foreground=true;if(connection!=null)refreshNetwork();if(activeStream!=null)signalStream();
-        registerUpdateNetwork();readUpdateMetadata();scheduleUpdateCheck(300);
+        updateWasOnline=hasInternetRoute();registerUpdateNetwork();readUpdateMetadata();scheduleUpdateCheck(300);
     }
     @Override protected void onStop(){
         foreground=false;unregisterUpdateNetwork();

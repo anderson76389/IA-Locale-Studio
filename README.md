@@ -82,3 +82,5 @@ Le logo violet original est conservé sur Windows, Linux, Android et dans le nav
 - **WebUI** : PC sur localhost:1420 ; Android, démarrage volontaire depuis les paramètres sur 127.0.0.1:1420, accès par jeton privé révocable. Le navigateur mobile commande le moteur local et les cinq ateliers. Pas d’accès LAN ni de service Android permanent en arrière-plan.
 
 La mémoire et les compétences restent sur chaque appareil ; aucun compte ou service de synchronisation n’est ajouté. Supprimer une mémoire ne supprime pas les anciennes discussions ni les sauvegardes déjà exportées.
+
+Le bandeau de mise à jour reste visible en mode compact lorsque Claude est à jour ou que GitHub est inaccessible ; il se développe dès qu’une version plus récente est détectée. Les vérifications réseau sont relancées au retour de la connexion, sans interrompre le calcul local. Une différence de certificat Android annoncée par la release est signalée avant de télécharger l’APK.
