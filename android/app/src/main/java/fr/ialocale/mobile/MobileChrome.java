@@ -12,6 +12,8 @@ import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.LinearLayout;
+import android.graphics.Typeface;
 import android.widget.TextView;
 
 /** Independent native implementation of a compact, tonal chat interface. */
@@ -58,6 +60,43 @@ final class MobileChrome {
     static TextView caption(Context c,String text,int size){
         TextView v=new TextView(c);v.setText(text);v.setTextSize(size);v.setTextColor(MUTED);return v;
     }
+    static View ornament(Context c,String glyph,int color,int background){
+        Button b=new Icon(c,glyph,color);
+        configure(b,background,color,14);
+        b.setPadding(0,0,0,0);b.setMinHeight(0);b.setMinimumHeight(0);
+        b.setClickable(false);b.setFocusable(false);
+        b.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return b;
+    }
+
+    /** Single accessible, touch-sized row. No separate clickable subtitle. */
+    static View row(Context c,String glyph,String title,String description,Runnable action){
+        LinearLayout row=new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(c,12),dp(c,12),dp(c,10),dp(c,12));
+        row.setMinimumHeight(dp(c,60));
+        row.setBackground(ripple(c,Color.TRANSPARENT,18));
+        row.setFocusable(true);row.setClickable(true);
+        row.setContentDescription(title);
+        if(android.os.Build.VERSION.SDK_INT>=30&&!description.isEmpty())row.setStateDescription(description);
+        row.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(dp(c,40),dp(c,40));
+        badge.setMarginEnd(dp(c,12));
+        row.addView(ornament(c,glyph,PRIMARY,SELECTED),badge);
+        LinearLayout labels=new LinearLayout(c);labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        TextView heading=new TextView(c);heading.setText(title);heading.setTextColor(TEXT);heading.setTextSize(15);
+        heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        labels.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+        if(!description.isEmpty()){
+            TextView detail=caption(c,description,12);detail.setPadding(0,dp(c,3),0,0);detail.setMaxLines(2);
+            detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            labels.addView(detail,new LinearLayout.LayoutParams(-1,-2));
+        }
+        row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+        row.addView(ornament(c,"chevron",MUTED,Color.TRANSPARENT),new LinearLayout.LayoutParams(dp(c,30),dp(c,40)));
+        return row;
+    }
     private static final class Icon extends Button {
         private final String glyph;
         private final int ink;
@@ -89,7 +128,36 @@ final class MobileChrome {
                     line(canvas,4,7,20,7);line(canvas,4,17,20,17);
                     p.setStyle(Paint.Style.FILL);canvas.drawCircle(9,7,3,p);canvas.drawCircle(15,17,3,p);break;
                 case "chevron":
-                    poly(canvas,8,5,15,12,8,19);break;
+                    poly(canvas,9,6,15,12,9,18);break;
+                case "download":
+                    line(canvas,12,3,12,15);poly(canvas,7,10,12,15,17,10);
+                    poly(canvas,4,16,4,21,20,21,20,16);break;
+                case "refresh":
+                    canvas.drawArc(4,4,20,20,-55,285,false,p);poly(canvas,20,3,20,9,14,9);break;
+                case "close":
+                    line(canvas,6,6,18,18);line(canvas,18,6,6,18);break;
+                case "check":
+                    poly(canvas,5,12,10,17,20,7);break;
+                case "cpu":
+                    canvas.drawRoundRect(6,6,18,18,3,3,p);
+                    canvas.drawRoundRect(9,9,15,15,1,1,p);
+                    for(int i=8;i<=16;i+=4){line(canvas,i,3,i,6);line(canvas,i,18,i,21);line(canvas,3,i,6,i);line(canvas,18,i,21,i);}break;
+                case "database":
+                    canvas.drawOval(4,3,20,10,p);line(canvas,4,6.5f,4,17);line(canvas,20,6.5f,20,17);
+                    canvas.drawArc(4,13.5f,20,20.5f,0,180,false,p);canvas.drawArc(4,8,20,15,0,180,false,p);break;
+                case "shield":
+                    poly(canvas,12,3,20,6,20,12,18,17,12,21,6,17,4,12,4,6,12,3);
+                    poly(canvas,8,12,11,15,16,9);break;
+                case "info":
+                    canvas.drawCircle(12,12,9,p);line(canvas,12,11,12,17);p.setStyle(Paint.Style.FILL);canvas.drawCircle(12,7,1.3f,p);break;
+                case "folder":
+                    poly(canvas,3,19,3,6,10,6,12,9,21,9,21,19,3,19);break;
+                case "search":
+                    canvas.drawCircle(10,10,6,p);line(canvas,15,15,20,20);break;
+                case "mic":
+                    canvas.drawRoundRect(9,3,15,14,3,3,p);canvas.drawArc(6,7,18,18,0,180,false,p);line(canvas,12,18,12,22);line(canvas,9,22,15,22);break;
+                case "globe":
+                    canvas.drawCircle(12,12,9,p);canvas.drawOval(8,3,16,21,p);line(canvas,3,12,21,12);break;
                 default:
                     line(canvas,5,12,19,12);break;
             }

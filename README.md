@@ -57,7 +57,7 @@ Trois fichiers, une même version, aucun ZIP.
 
 ## Mise à jour intégrée
 
-Dans **Paramètres → Mises à jour**, vérifiez la dernière release numérotée. Le téléchargement est volontaire ; le fichier est vérifié par SHA-256. Sur PC, les modèles et l’historique sont conservés dans le même dossier de données. Sur Android, l’identifiant, le numéro de version et le certificat de signature doivent correspondre avant de lancer l’installateur système. En cas de signature différente, l’application bloque l’installation : **ne désinstallez pas Claude pour contourner ce refus**. Une clé de signature pérenne doit être configurée dans les secrets GitHub avant de pouvoir garantir les mises à jour Android successives. [Configuration unique de la signature Android](docs/ANDROID_SIGNING.md).
+Une bannière apparaît lorsqu’une version numérotée plus récente est détectée. La recherche automatique au démarrage est désactivable dans **Paramètres → Mises à jour** ; le téléchargement et l’installation restent volontaires. Le fichier est vérifié par SHA-256. Sur PC, les modèles et l’historique sont conservés dans le même dossier de données. Sur Android, l’identifiant, le numéro de version et le certificat de signature doivent correspondre avant de lancer l’installateur système. En cas de signature différente, l’application bloque l’installation : **ne désinstallez pas Claude pour contourner ce refus**. Une clé de signature pérenne doit être configurée dans les secrets GitHub avant de pouvoir garantir les mises à jour Android successives. [Configuration unique de la signature Android](docs/ANDROID_SIGNING.md).
 
 ## Vérification des téléchargements
 

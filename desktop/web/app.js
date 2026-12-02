@@ -1,12 +1,90 @@
-'use strict';const $=id=>document.getElementById(id);let updateWorking=false,updateOffer=null,updateStaged='';let token='',kind='texte',status={},job={},timer=null,threads={},pending=null;const config={texte:['Créer du texte','Discutez avec un modèle local via Ollama.'],code:['Créer du code','Programmez avec un modèle local via Ollama.'],image:['Créer une image','Utilisez un workflow ComfyUI compatible.'],video:['Créer une vidéo','Utilisez un workflow vidéo ComfyUI compatible.'],musique:['Créer de la musique','Utilisez un workflow audio ou musical ComfyUI compatible.']};const textMode=()=>kind==='texte'||kind==='code';const busy=()=>job.state==='running'||job.state==='stopping';async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Studio-Token':token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});const v=await r.json();if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}function msg(v){$('feedback').textContent=v}function controls(){const available=textMode()?(!status.ollama_error&&!!$('models').value):(!status.comfy_error&&!!status.comfy_stats);$('generate').disabled=busy()||!available;$('stop').disabled=!busy()||job.state==='stopping'||!(Object.keys(config).includes(job.kind)||job.kind==='pull');$('benchmark').disabled=busy()||!!status.ollama_error||!(status.models||[]).length;$('backup').disabled=busy();$('restore').disabled=busy()||!$('backup-list').value;$('clear').disabled=busy();$('prompt').disabled=busy();$('models').disabled=busy();$('workflow').disabled=busy();$('trusted').disabled=busy();$('pull').disabled=busy()||!!status.ollama_error;for(const key of ['update-check','update-download','update-apply'])$(key).disabled=busy()||updateWorking}
-async function updateVersion(){try{const v=await api('update/version');$('app-version').textContent=v.version;const staged=await api('update/staged');updateStaged=staged.version||'';$('update-apply').hidden=!updateStaged}catch(e){$('update-status').textContent=e.message}}
+'use strict';const $=id=>document.getElementById(id);let updateWorking=false,updateOffer=null,updateStaged='',updateError='',autoUpdateStarted=false;let token='',kind='texte',status={},job={},timer=null,threads={},pending=null;const config={texte:['Créer du texte','Discutez avec un modèle local via Ollama.'],code:['Créer du code','Programmez avec un modèle local via Ollama.'],image:['Créer une image','Utilisez un workflow ComfyUI compatible.'],video:['Créer une vidéo','Utilisez un workflow vidéo ComfyUI compatible.'],musique:['Créer de la musique','Utilisez un workflow audio ou musical ComfyUI compatible.']};const textMode=()=>kind==='texte'||kind==='code';const busy=()=>job.state==='running'||job.state==='stopping';async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Studio-Token':token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});const v=await r.json();if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}function msg(v){$('feedback').textContent=v}function controls(){const available=textMode()?(!status.ollama_error&&!!$('models').value):(!status.comfy_error&&!!status.comfy_stats);$('generate').disabled=busy()||!available;$('stop').disabled=!busy()||job.state==='stopping'||!(Object.keys(config).includes(job.kind)||job.kind==='pull');$('benchmark').disabled=busy()||!!status.ollama_error||!(status.models||[]).length;$('backup').disabled=busy();$('restore').disabled=busy()||!$('backup-list').value;$('clear').disabled=busy();$('prompt').disabled=busy();$('models').disabled=busy();$('workflow').disabled=busy();$('trusted').disabled=busy();$('pull').disabled=busy()||!!status.ollama_error;for(const key of ['update-check','update-download','update-apply'])$(key).disabled=busy()||updateWorking;renderUpdateBanner()}
+function preference(key,fallback=''){try{return localStorage.getItem('claude-'+key)??fallback}catch{return fallback}}
+function savePreference(key,value){try{localStorage.setItem('claude-'+key,value)}catch{}}
+function candidateVersion(){
+ const a=updateOffer?.available?updateOffer.latest:'';
+ if(updateStaged)return updateStaged;
+ return a;
+}
+function renderUpdateBanner(){
+ const version=candidateVersion();
+ const active=job.kind==='update'&&busy();
+ const ready=!!updateStaged&&!active;
+ const visible=!!version&&(active||preference('dismissed-update')!==version);
+ $('update-banner').hidden=!visible;
+ if(!visible)return;
+ $('banner-title').textContent=active?'Mise à jour en cours':ready?'Mise à jour téléchargée':'Mise à jour disponible';
+ $('banner-detail').textContent='Claude '+version+' · '+(active?(job.progress||job.text||'Vérification…'):ready?'Prête à installer':updateError||((updateOffer?.size||0)/1e6).toFixed(1)+' Mo');
+ $('banner-action').textContent=active?'Téléchargement…':ready?'Installer et redémarrer':'Télécharger';
+ $('banner-action').disabled=busy()||updateWorking;
+ $('banner-dismiss').disabled=active;
+}
+async function updateVersion(){
+ try{
+  const v=await api('update/version');$('app-version').textContent=v.version;
+  const staged=await api('update/staged');updateStaged=staged.version||'';
+  $('update-apply').hidden=!updateStaged;
+  renderUpdateBanner();
+ }catch(e){$('update-status').textContent=e.message}
+}
 function updateMessage(v){$('update-status').textContent=v}
-async function checkUpdate(){if(busy()||updateWorking)return;updateWorking=true;controls();try{updateMessage('Recherche de la dernière version…');updateOffer=await api('update/check',{});$('app-version').textContent=updateOffer.current;$('update-download').hidden=!updateOffer.available;updateMessage(updateOffer.available?'Claude '+updateOffer.latest+' disponible ('+(updateOffer.size/1e6).toFixed(1)+' Mo).':'Claude est à jour.')}catch(e){updateMessage(e.message+' — les fonctions locales restent disponibles.')}finally{updateWorking=false;controls()}}
-$('update-check').onclick=checkUpdate;
-$('update-download').onclick=async()=>{if(busy()||updateWorking||!updateOffer?.available)return;if(!confirm('Télécharger Claude '+updateOffer.latest+' et vérifier son empreinte ?'))return;updateWorking=true;controls();try{const j=await api('update/download',{version:updateOffer.latest});render(j);$('update-download').hidden=true;updateMessage('Téléchargement et vérification…')}catch(e){updateMessage(e.message)}finally{updateWorking=false;controls()}};
-$('update-apply').onclick=async()=>{if(busy()||updateWorking||!updateStaged)return;if(!confirm('Installer la version '+updateStaged+' et redémarrer Claude ? Les données restent dans le même dossier.'))return;updateWorking=true;controls();try{const expected=updateStaged;await api('update/apply',{version:expected});updateMessage('Redémarrage en cours…');for(let i=0;i<45;i++){await new Promise(r=>setTimeout(r,1500));try{const sess=await api('session');token=sess.token;const v=await api('update/version');if(v.version===expected){location.reload();return}}catch{}}updateMessage('Redémarrage non confirmé. Rouvrez Claude ; la sauvegarde de l’exécutable précédent est conservée en cas d’échec.')}catch(e){updateMessage(e.message)}finally{updateWorking=false;controls()}};
+async function checkUpdate(automatic=false){
+ if(busy()||updateWorking)return;
+ updateWorking=true;controls();
+ try{
+  if(!automatic)updateMessage('Recherche de la dernière version…');
+  const offer=await api('update/check',{});
+  if(automatic&&preference('auto-updates','true')==='false')return;
+  updateOffer=offer;updateError='';
+  $('app-version').textContent=offer.current;
+  $('update-download').hidden=!offer.available;
+  if(!automatic){savePreference('dismissed-update','');}
+  updateMessage(offer.available?'Claude '+offer.latest+' disponible ('+(offer.size/1e6).toFixed(1)+' Mo).':'Claude est à jour.');
+ }catch(e){if(!automatic)updateMessage(e.message+' — les fonctions locales restent disponibles.')}
+ finally{updateWorking=false;controls()}
+}
+async function downloadUpdate(){
+ if(busy()||updateWorking||!updateOffer?.available)return;
+ if(!confirm('Télécharger Claude '+updateOffer.latest+' et vérifier son empreinte ?'))return;
+ updateWorking=true;updateError='';controls();
+ try{
+  const j=await api('update/download',{version:updateOffer.latest});render(j);
+  $('update-download').hidden=true;updateMessage('Téléchargement et vérification…');
+ }catch(e){updateError=e.message;updateMessage(e.message)}
+ finally{updateWorking=false;controls()}
+}
+async function applyUpdate(){
+ if(busy()||updateWorking||!updateStaged)return;
+ if(!confirm('Installer la version '+updateStaged+' et redémarrer Claude ? Les données restent dans le même dossier.'))return;
+ updateWorking=true;controls();
+ try{
+  const expected=updateStaged;
+  await api('update/apply',{version:expected});updateMessage('Redémarrage en cours…');
+  for(let i=0;i<45;i++){
+   await new Promise(r=>setTimeout(r,1500));
+   try{const sess=await api('session');token=sess.token;const v=await api('update/version');if(v.version===expected){location.reload();return}}catch{}
+  }
+  updateMessage('Redémarrage non confirmé. Rouvrez Claude ; la sauvegarde de l’exécutable précédent est conservée en cas d’échec.');
+ }catch(e){updateError=e.message;updateMessage(e.message)}
+ finally{updateWorking=false;controls()}
+}
+$('update-auto').checked=preference('auto-updates','true')!=='false';
+$('update-auto').onchange=()=>{
+ savePreference('auto-updates',String($('update-auto').checked));
+ if($('update-auto').checked){autoUpdateStarted=false;autoCheck()}
+};
+function autoCheck(){
+ if(!token||autoUpdateStarted||busy()||updateWorking||!$('update-auto').checked||navigator.onLine===false)return;
+ autoUpdateStarted=true;void checkUpdate(true)
+}
+$('update-check').onclick=()=>checkUpdate(false);
+$('update-download').onclick=downloadUpdate;
+$('update-apply').onclick=applyUpdate;
+$('banner-action').onclick=()=>updateStaged?applyUpdate():downloadUpdate();
+$('banner-dismiss').onclick=()=>{savePreference('dismissed-update',candidateVersion());renderUpdateBanner()};
+window.addEventListener('online',autoCheck);
 function selectKind(k){kind=k;document.body.dataset.kind=k;for(const b of document.querySelectorAll('[data-kind]'))if(b.tagName==='BUTTON'){b.classList.toggle('selected',b.dataset.kind===k);b.setAttribute('aria-pressed',String(b.dataset.kind===k))}$('heading').textContent=config[k][0];$('subtitle').textContent=config[k][1];$('text-settings').hidden=!textMode();$('media-settings').hidden=textMode();$('models').required=textMode();$('attachments').hidden=!textMode();$('attachment').value='';$('prompt').value='';$('transcript').textContent='';if(token)outputs();$('workflow').value='';$('trusted').checked=false;msg('');controls()}
-const appHeader = document.querySelector('header');
+const appHeader = document.querySelector('.app-chrome');
 new ResizeObserver(() => {
   document.body.style.setProperty('--header-height', appHeader.offsetHeight + 'px');
 }).observe(appHeader);
@@ -66,10 +144,10 @@ async function outputs(){
   }
  }catch(e){if(version===listVersion)$('outputs').textContent=e.message}
 }
-function render(j){const changed=j.id!==job.id||j.state!==job.state||JSON.stringify(j.files)!==JSON.stringify(job.files);job=j;const labels={running:'En cours',stopping:'Arrêt demandé',done:'Terminé',error:'Erreur',stopped:'Attente arrêtée'};$('state').textContent=labels[j.state]||'Prêt';if(changed||busy())$('result').textContent=[j.text,j.error].filter(Boolean).join('\n\n')||'Votre création apparaîtra ici.';$('rate').textContent=j.progress||(j.rate?j.rate.toFixed(1)+' tokens/s mesurés':'');if(changed){$('files').replaceChildren();for(const f of j.files||[])entry($('files'),j.id,f)}if(['backup','benchmark','restore'].includes(j.kind))$('maintenance').textContent=[labels[j.state],j.text,j.error].filter(Boolean).join('\n');if(changed&&j.kind==='backup'&&!busy())backupList();if(j.kind==='update'&&changed){updateMessage([j.text,j.error].filter(Boolean).join(' — '));if(!busy())updateVersion()}if(changed&&j.kind==='pull'&&!busy()){refresh();if(j.state==='error'||j.state==='stopped')networkNotice(j.error||'Téléchargement interrompu.');else networkNotice(j.text)}if(pending&&j.id===pending.id&&!busy()){if(j.state==='done'){threads[j.kind]=pending.thread||j.id;if(kind===j.kind){$('attachment').value='';$('transcript').textContent+=[pending.prompt,j.text].join('\n')+'\n\n'}}pending=null;outputs()}controls()}
+function render(j){const changed=j.id!==job.id||j.state!==job.state||JSON.stringify(j.files)!==JSON.stringify(job.files);job=j;const labels={running:'En cours',stopping:'Arrêt demandé',done:'Terminé',error:'Erreur',stopped:'Attente arrêtée'};$('state').textContent=labels[j.state]||'Prêt';if(changed||busy())$('result').textContent=[j.text,j.error].filter(Boolean).join('\n\n')||'Votre création apparaîtra ici.';$('rate').textContent=j.progress||(j.rate?j.rate.toFixed(1)+' tokens/s mesurés':'');if(changed){$('files').replaceChildren();for(const f of j.files||[])entry($('files'),j.id,f)}if(['backup','benchmark','restore'].includes(j.kind))$('maintenance').textContent=[labels[j.state],j.text,j.error].filter(Boolean).join('\n');if(changed&&j.kind==='backup'&&!busy())backupList();if(j.kind==='update'){if(j.state==='error'){updateError=j.error||'Mise à jour interrompue';$('update-download').hidden=!updateOffer?.available;}updateMessage([j.text,j.error].filter(Boolean).join(' — '));if(changed&&!busy())updateVersion()}if(changed&&j.kind==='pull'&&!busy()){refresh();if(j.state==='error'||j.state==='stopped')networkNotice(j.error||'Téléchargement interrompu.');else networkNotice(j.text)}if(pending&&j.id===pending.id&&!busy()){if(j.state==='done'){threads[j.kind]=pending.thread||j.id;if(kind===j.kind){$('attachment').value='';$('transcript').textContent+=[pending.prompt,j.text].join('\n')+'\n\n'}}pending=null;outputs()}controls()}
 async function poll(){try{render(await api('job'))}catch(e){msg(e.message)}finally{timer=setTimeout(poll,busy()?800:3500)}}async function start(path,body){try{msg('');const j=await api(path,body);render(j);return j}catch(e){msg(e.message);if(path!=='generate')$('maintenance').textContent=e.message}}
 $('generate-form').onsubmit=async e=>{e.preventDefault();if(busy()||preparing)return;preparing=true;try{const p=$('prompt').value,q={kind,prompt:p,model:$('models').value,context:Number($('context').value),tokens:Number($('tokens').value),trusted:$('trusted').checked,thread:threads[kind]||''};if(textMode()){try{await attachFiles(q)}catch(err){msg(err.message);return}}if(!textMode()){const file=$('workflow').files[0];if(!file||file.size>3*1024*1024){msg('Sélectionnez un workflow API JSON de moins de 3 Mio.');return}try{q.workflow=JSON.parse(await file.text())}catch{msg('JSON invalide.');return}}const j=await start('generate',q);if(j)pending={id:j.id,prompt:p,thread:q.thread}}finally{preparing=false}};$('stop').onclick=async()=>{try{await api('stop',{});msg('Arrêt demandé. Le moteur externe peut encore travailler.')}catch(e){msg(e.message)}};$('refresh').onclick=refresh;$('outputs-refresh').onclick=outputs;async function backupList(){try{const rows=await api('backups');const el=$('backup-list'),old=el.value;el.replaceChildren(new Option('Sélectionner une archive',''));for(const name of rows)el.append(new Option(name,name));if(rows.includes(old))el.value=old;controls()}catch(e){$('maintenance').textContent=e.message}}$('backup-list').onchange=controls;$('restore').onclick=()=>{const name=$('backup-list').value;if(name&&confirm('Restaurer dans un nouveau dossier sans écraser les données ?'))start('restore',{name})};$('settings').onclick=()=>{$('dialog').showModal();backupList();updateVersion()};$('close').onclick=()=>$('dialog').close();$('diag-refresh').onclick=observer;$('benchmark').onclick=()=>{if(confirm('Lancer un benchmark réel avec un modèle local installé ?'))start('benchmark',{})};$('backup').onclick=()=>{if(confirm('Sauvegarder data/ dans une archive vérifiée ?'))start('backup',{})};$('search-form').onsubmit=async e=>{e.preventDefault();if(!allowNetwork())return;const target=$('library-results');target.textContent='Recherche…';try{const rows=await api('library?'+new URLSearchParams({kind,q:$('search').value}));networkNotice('Hugging Face joignable.');target.replaceChildren();if(!rows.length)target.textContent='Aucun résultat.';for(const m of rows){if(!/^[\w.-]+\/[\w.-]+$/.test(m.id))continue;const line=document.createElement('div');line.className='entry';const a=document.createElement('a');a.href='https://huggingface.co/'+m.id;a.target='_blank';a.rel='noopener noreferrer';a.textContent=m.id;a.onclick=async e=>{e.preventDefault();if(!allowNetwork())return;const tab=window.open('about:blank','_blank');if(tab)tab.opener=null;try{await api('connectivity');networkNotice('Hugging Face joignable.');if(tab)tab.location.href=a.href;else window.location.assign(a.href)}catch(err){if(tab)tab.close();networkNotice(err.message)}};const s=document.createElement('span');s.className='hint';s.textContent=Number(m.downloads||0).toLocaleString('fr-FR')+' téléchargements';line.append(a,s);target.append(line)}}catch(e){target.textContent='Recherche indisponible : '+e.message;networkNotice(e.message)}};
-const offlineText='Vous êtes hors ligne. Connectez-vous à Internet pour télécharger des modèles. Les modèles déjà installés restent utilisables.';function networkNotice(t){$('network-message').textContent=t;if(t==='Hugging Face joignable.')$('network').textContent='Hugging Face : accessible';else if(navigator.onLine!==false&&/Internet indisponible|service inaccessible|Hugging Face indisponible/.test(t))$('network').textContent='Internet : accès non confirmé'}function updateNetwork(){const offline=navigator.onLine===false;$('network').textContent=offline?'Hors ligne':'Internet : non vérifié';$('network').dataset.offline=String(offline);if(offline)networkNotice(offlineText);else networkNotice('Connexion réseau détectée. L’accès Internet sera vérifié à la demande.')}function allowNetwork(){if(navigator.onLine===false){updateNetwork();return false}return true}window.addEventListener('online',updateNetwork);window.addEventListener('offline',updateNetwork);$('pull-form').onsubmit=async e=>{e.preventDefault();if(!allowNetwork()||busy())return;const model=$('pull-model').value.trim();if(!model)return;if(!confirm('Télécharger '+model+' via Ollama ? Le modèle peut occuper plusieurs Go.'))return;networkNotice('Vérification du registre Ollama…');const j=await start('pull',{model});if(!j)networkNotice($('feedback').textContent)};updateNetwork();(async()=>{controls();try{token=(await api('session')).token;selectKind('texte');await Promise.all([refresh(),outputs()]);observer();poll();setInterval(()=>{if(!document.hidden){refresh();observer()}},20000)}catch(e){msg('Démarrage impossible : '+e.message)}})();
+const offlineText='Vous êtes hors ligne. Connectez-vous à Internet pour télécharger des modèles. Les modèles déjà installés restent utilisables.';function networkNotice(t){$('network-message').textContent=t;if(t==='Hugging Face joignable.')$('network').textContent='Hugging Face : accessible';else if(navigator.onLine!==false&&/Internet indisponible|service inaccessible|Hugging Face indisponible/.test(t))$('network').textContent='Internet : accès non confirmé'}function updateNetwork(){const offline=navigator.onLine===false;$('network').textContent=offline?'Hors ligne':'Internet : non vérifié';$('network').dataset.offline=String(offline);if(offline)networkNotice(offlineText);else networkNotice('Connexion réseau détectée. L’accès Internet sera vérifié à la demande.')}function allowNetwork(){if(navigator.onLine===false){updateNetwork();return false}return true}window.addEventListener('online',updateNetwork);window.addEventListener('offline',updateNetwork);$('pull-form').onsubmit=async e=>{e.preventDefault();if(!allowNetwork()||busy())return;const model=$('pull-model').value.trim();if(!model)return;if(!confirm('Télécharger '+model+' via Ollama ? Le modèle peut occuper plusieurs Go.'))return;networkNotice('Vérification du registre Ollama…');const j=await start('pull',{model});if(!j)networkNotice($('feedback').textContent)};updateNetwork();(async()=>{controls();try{token=(await api('session')).token;selectKind('texte');await Promise.all([refresh(),outputs(),updateVersion()]);observer();poll();autoCheck();setInterval(()=>{if(!document.hidden){refresh();observer()}},20000)}catch(e){msg('Démarrage impossible : '+e.message)}})();
 
 async function attachFiles(q){
  let imageBytes=0;

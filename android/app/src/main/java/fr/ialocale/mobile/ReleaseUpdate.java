@@ -84,6 +84,17 @@ final class ReleaseUpdate {
     static File stagedFile(Context c){return new File(dir(c),"verified.apk");}
     private static File receipt(Context c){return new File(dir(c),"receipt.txt");}
     static boolean hasStaged(Context c){return stagedFile(c).isFile()&&receipt(c).isFile();}
+    // A receipt only describes a pending download. The full digest and
+    // package certificate are verified again before every installation.
+    static String stagedVersion(Context c){
+        try{
+            File r=receipt(c);
+            if(!hasStaged(c)||r.length()>512||stagedFile(c).length()<=0||stagedFile(c).length()>UpdateMetadata.MAX_BYTES)return "";
+            String[] parts=new String(java.nio.file.Files.readAllBytes(r.toPath()),StandardCharsets.UTF_8).split("\\r?\\n");
+            if(parts.length==2&&UpdateMetadata.newer(parts[0],current(c))&&UpdateMetadata.validDigest(parts[1]))return parts[0];
+        }catch(Exception ignored){}
+        return "";
+    }
     private static String hash(File f)throws Exception{
         MessageDigest sha=MessageDigest.getInstance("SHA-256");
         long count=0;

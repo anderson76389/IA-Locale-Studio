@@ -18,3 +18,7 @@ Ouverture des conversations par pages de 24 échanges (les plus récents d’abo
 ## Mise à jour Android
 
 Paramètres → Mises à jour affiche la version installée et recherche volontairement la dernière release numérotée. Le téléchargement est limité à l'APK officiel, vérifié par taille et SHA-256, puis par identifiant, version et certificat Android. L'installation nécessite la confirmation de l'installateur Android et l'autorisation d'installation de sources externes. En cas de signature différente, l'application ne désinstalle rien et conserve les données. La configuration unique d'une clé de publication est décrite dans [Signature Android](../docs/ANDROID_SIGNING.md).
+
+## Paramètres et bannière
+
+Les réglages mobiles sont répartis en quatre pages : Modèles et stockage, Performances, Mises à jour, Confidentialité et données. L’en-tête, les lignes, les icônes et les dialogues partagent le thème graphite et lavande de Claude. La vérification automatique des versions est activée par défaut, désactivable dans Mises à jour et indépendante du moteur local. La bannière ne s’affiche que pour une version plus récente ou un APK téléchargé en attente ; « Ignorer cette version » masque uniquement cette version. Le téléchargement et l’installation exigent toujours une action de l’utilisateur. Le certificat et l’empreinte sont revérifiés avant l’installation.

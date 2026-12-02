@@ -60,8 +60,24 @@ stage(bad)
 check_staged()
 wait("Signature Android différente")
 print("PASS: different signing certificate blocked",flush=True)
-# The correct archive reaches the user-controlled system install path.
+# Reopen with a real same-certificate staged APK, not a fictional
+# production release. The pinned banner must survive process restart.
 stage(valid)
+adb("shell","am","force-stop",PKG)
+adb("shell","am","start","-W","-n",f"{PKG}/.MainActivity")
+wait("Mise à jour téléchargée")
+wait("Claude "+target_version)
+folder=Path("android-ui-screenshots");folder.mkdir(exist_ok=True)
+(folder/"11-banniere-mise-a-jour.png").write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=35))
+tap("Ignorer cette version")
+assert not any("Mise à jour téléchargée" in text for text,node in nodes())
+adb("shell","am","force-stop",PKG)
+adb("shell","am","start","-W","-n",f"{PKG}/.MainActivity")
+wait("Historique")
+time.sleep(2)
+assert not any("Mise à jour téléchargée" in text for text,node in nodes()),"Dismissed banner returned"
+print("PASS: real staged update banner and persistent dismissal",flush=True)
+# Dismissal never removes the download or prevents a manual installation.
 check_staged()
 wait("Autoriser l’installation")
 print("PASS: verified Android APK reaches installation authorization",flush=True)
