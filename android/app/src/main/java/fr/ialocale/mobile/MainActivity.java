@@ -20,6 +20,20 @@ public final class MainActivity extends Activity {
     private static final int PICK=40;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final AtomicBoolean cancelled=new AtomicBoolean();
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean foreground;
+    private ScrollView chatScroll;
+    private ResponseBuffer activeStream;
+    private TextView liveAnswer;
+    private boolean streamShown;
+    private final Runnable expireCache = this::releaseModelSoon;
+    private final Runnable streamTick = new Runnable(){
+        public void run(){
+            if(activeStream==null || isDestroyed())return;
+            drainStream();
+            ui.postDelayed(this,80);
+        }
+    };
     private boolean nativeReady=false,busy=false, code=false;
     private TextView state, modelLabel, output, connection;
     private EditText prompt;
@@ -77,8 +91,9 @@ public final class MainActivity extends Activity {
             .setItems(names,(dialog,index)->{
                 File f=files[index];
                 new android.app.AlertDialog.Builder(this).setTitle(names[index])
-                .setPositiveButton("Utiliser",(a,b)->{model=f;getPreferences(0).edit().putString("model",f.getName()).apply();refresh();})
+                .setPositiveButton("Utiliser",(a,b)->{if(!f.equals(model))releaseModelSoon();model=f;getPreferences(0).edit().putString("model",f.getName()).apply();refresh();})
                 .setNegativeButton("Supprimer définitivement",(a,b)->{
+                    releaseModelSoon();
                     if(!f.delete()){state.setText("Suppression impossible.");return;}
                     if(f.equals(model)){model=null;getPreferences(0).edit().remove("model").apply();}
                     getPreferences(0).edit().remove("name-"+f.getName()).apply();refresh();
@@ -96,25 +111,86 @@ public final class MainActivity extends Activity {
         updateWelcome();
     }
 
+    private TextView addQuestion(String text){
+        TextView question=label(text,16);
+        question.setTextIsSelectable(true);
+        question.setPadding(dp(16),dp(10),dp(16),dp(10));
+        question.setBackground(glassGradient(18,0xff49405d,0xff403650));
+        LinearLayout.LayoutParams bubble=new LinearLayout.LayoutParams(-2,-2);
+        bubble.gravity=android.view.Gravity.END;
+        bubble.setMargins(dp(34),dp(12),0,dp(6));
+        messages.addView(question,bubble);
+        return question;
+    }
+
+    private TextView addAnswer(String text){
+        TextView answer=label(text,17);
+        answer.setTextIsSelectable(true);
+        answer.setLineSpacing(dp(3),1);
+        messages.addView(answer);
+        return answer;
+    }
+
     private void renderMessages() {
         messages.removeAllViews();
-        for (String[] turn : conversations.turns(thread)) {
-            TextView question = label(turn[0], 16);
-            question.setTextIsSelectable(true);
-            question.setPadding(dp(16), dp(10), dp(16), dp(10));
-            question.setBackground(glassGradient(18, 0xff49405d, 0xff403650));
-            LinearLayout.LayoutParams bubble = new LinearLayout.LayoutParams(-2, -2);
-            bubble.gravity = android.view.Gravity.END;
-            bubble.setMargins(dp(34), dp(12), 0, dp(6));
-            messages.addView(question, bubble);
-            if (messages.getChildCount() == 1) conversationTitle.setText(turn[0]);
-            if (media()) continue;
-            TextView answer = label(turn[1], 17);
-            answer.setTextIsSelectable(true);
-            answer.setLineSpacing(dp(3), 1);
-            messages.addView(answer);
+        for(String[] turn:conversations.turns(thread)){
+            addQuestion(turn[0]);
+            if(messages.getChildCount()==1)conversationTitle.setText(turn[0]);
+            if(!media())addAnswer(turn[1]);
         }
         updateWelcome();
+    }
+
+    private boolean nearBottom(){
+        if(chatScroll==null || chatScroll.getChildCount()==0)return false;
+        int remaining=chatScroll.getChildAt(0).getHeight()-chatScroll.getHeight()-chatScroll.getScrollY();
+        return remaining<=dp(96);
+    }
+
+    private void followBottom(boolean follow){
+        if(!follow || chatScroll==null)return;
+        chatScroll.post(()->{
+            if(!isDestroyed()&&chatScroll.getChildCount()>0)
+                chatScroll.scrollTo(0,Math.max(0,chatScroll.getChildAt(0).getHeight()-chatScroll.getHeight()));
+        });
+    }
+
+    private void drainStream(){
+        if(activeStream==null || liveAnswer==null || cancelled.get())return;
+        String snapshot=activeStream.take();
+        if(snapshot==null || snapshot.contentEquals(liveAnswer.getText()))return;
+        boolean follow=nearBottom();
+        liveAnswer.setText(snapshot);
+        if(!streamShown){
+            streamShown=true;
+            android.util.Log.d("ClaudeUI","response displayed progressively");
+        }
+        followBottom(follow);
+    }
+
+    private void endStream(){
+        ui.removeCallbacks(streamTick);
+        activeStream=null;
+        liveAnswer=null;
+    }
+
+    private boolean canCache(File file){
+        android.app.ActivityManager am=(android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
+        if(am==null || !foreground)return false;
+        android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
+        am.getMemoryInfo(info);
+        return ResponseBuffer.shouldCache(file.length(),info.availMem,am.isLowRamDevice(),info.lowMemory);
+    }
+
+    private void releaseModelSoon(){
+        ui.removeCallbacks(expireCache);
+        if(nativeReady&&!worker.isShutdown())worker.execute(MainActivity::releaseNativeCache);
+    }
+
+    private void scheduleCacheRelease(){
+        ui.removeCallbacks(expireCache);
+        if(foreground&&!isDestroyed())ui.postDelayed(expireCache,30000);
+        else releaseModelSoon();
     }
 
     private void history() {
@@ -145,48 +221,67 @@ public final class MainActivity extends Activity {
         searchParams.setMargins(0,dp(10),0,dp(8));
         panel.addView(search, searchParams);
         panel.addView(button("Nouvelle discussion", v -> { newConversation(); drawer.dismiss(); }));
-        ScrollView list = new ScrollView(this);
-        LinearLayout rows = column();
-        list.addView(rows);
-        panel.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        java.util.ArrayList<String[]> entries = conversations.list(category());
-        Runnable filter = () -> {
-            rows.removeAllViews();
-            String term = search.getText().toString().toLowerCase(java.util.Locale.ROOT);
-            for (String[] row : entries) {
-                if (!row[1].toLowerCase(java.util.Locale.ROOT).contains(term)) continue;
-                Button item = button(row[1], v -> {
+        FrameLayout results=new FrameLayout(this);
+        ListView list=new ListView(this);
+        list.setDivider(null);
+        list.setDividerHeight(dp(4));
+        list.setSelector(android.R.color.transparent);
+        list.setClipToPadding(false);
+        TextView noResults=label("Aucune discussion dans cet atelier",14);
+        noResults.setGravity(android.view.Gravity.CENTER);
+        results.addView(list,new FrameLayout.LayoutParams(-1,-1));
+        results.addView(noResults,new FrameLayout.LayoutParams(-1,-1));
+        panel.addView(results,new LinearLayout.LayoutParams(-1,0,1));
+        java.util.ArrayList<String[]> entries=conversations.list(category());
+        java.util.ArrayList<String[]> filtered=new java.util.ArrayList<>();
+        BaseAdapter adapter=new BaseAdapter(){
+            public int getCount(){return filtered.size();}
+            public Object getItem(int position){return filtered.get(position);}
+            public long getItemId(int position){return position;}
+            public View getView(int position,View convertView,android.view.ViewGroup parent){
+                String[] row=filtered.get(position);
+                Button item=convertView instanceof Button?(Button)convertView:button("",v->{});
+                item.setText(row[1]);
+                item.setSingleLine();
+                item.setMinHeight(dp(48));
+                item.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                item.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+                item.setOnClickListener(v->{
                     newConversation();
-                    thread = row[0];
+                    thread=row[0];
                     renderMessages();
-                    if (media()) preview(new File(creation(thread), "creation." + MediaWorkshop.extension(workshop)));
+                    if(media())preview(new File(creation(thread),"creation."+MediaWorkshop.extension(workshop)));
                     drawer.dismiss();
                 });
-                item.setSingleLine();
-                item.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                item.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
-                item.setOnLongClickListener(v -> {
-                    new android.app.AlertDialog.Builder(this).setMessage("Supprimer cette discussion ?")
-                        .setNegativeButton("Annuler", null).setPositiveButton("Supprimer", (d, i) -> {
-                            if (media() && !Attachments.erase(creation(row[0]))) {
-                                drawer.dismiss(); state.setText("Suppression du fichier impossible."); return;
+                item.setOnLongClickListener(v->{
+                    new android.app.AlertDialog.Builder(MainActivity.this).setMessage("Supprimer cette discussion ?")
+                        .setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(d,i)->{
+                            if(media()&&!Attachments.erase(creation(row[0]))){
+                                drawer.dismiss();state.setText("Suppression du fichier impossible.");return;
                             }
                             conversations.remove(row[0]);
-                            if (row[0].equals(thread)) newConversation();
-                            drawer.dismiss(); history();
+                            if(row[0].equals(thread))newConversation();
+                            drawer.dismiss();history();
                         }).show();
                     return true;
                 });
-                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
-                rowParams.setMargins(0,dp(3),0,dp(3));
-                rows.addView(item, rowParams);
+                return item;
             }
-            if (rows.getChildCount() == 0) rows.addView(label(term.isEmpty() ? "Aucune discussion dans cet atelier" : "Aucun résultat", 14));
         };
-        search.addTextChangedListener(new android.text.TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            public void onTextChanged(CharSequence s, int start, int before, int count) { filter.run(); }
-            public void afterTextChanged(android.text.Editable e) {}
+        list.setAdapter(adapter);
+        list.setEmptyView(noResults);
+        Runnable filter=()->{
+            filtered.clear();
+            String term=search.getText().toString().toLowerCase(java.util.Locale.ROOT);
+            for(String[] row:entries)
+                if(row[1].toLowerCase(java.util.Locale.ROOT).contains(term))filtered.add(row);
+            noResults.setText(term.isEmpty()?"Aucune discussion dans cet atelier":"Aucun résultat");
+            adapter.notifyDataSetChanged();
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){filter.run();}
+            public void afterTextChanged(android.text.Editable e){}
         });
         filter.run();
         Button modelSettings = button("Bibliothèque et modèles", v -> { drawer.dismiss(); showModelMenu(); });
@@ -202,7 +297,8 @@ public final class MainActivity extends Activity {
         drawer.show();
         window.setLayout(Math.min(dp(380), getResources().getDisplayMetrics().widthPixels - dp(16)), -1);
     }
-    private static native byte[] generateNative(String path, byte[] input, int maxTokens, int threads, String grammar);
+    private static native byte[] generateNative(String path, byte[] input, int maxTokens, int threads, String grammar, String cacheKey, boolean keepModel, ResponseBuffer listener);
+    private static native void releaseNativeCache();
     private static native void resetStop();
     private static native void stopNative();
     private int dp(int x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
@@ -263,6 +359,7 @@ public final class MainActivity extends Activity {
         modelLabel.setSingleLine();
         modelLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         ScrollView scroll = new ScrollView(this);
+        chatScroll=scroll;
         scroll.setFillViewport(true);
         LinearLayout root = column();
         root.setPadding(dp(12), dp(4), dp(12), dp(8));
@@ -459,6 +556,7 @@ public final class MainActivity extends Activity {
                     }));
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
+                    releaseModelSoon();
                     model = file;
                     getPreferences(0).edit().putString("model", file.getName())
                         .putString("name-" + file.getName(), entry.name).apply();
@@ -612,7 +710,8 @@ public final class MainActivity extends Activity {
     }
 
     private void select(String selected) {
-        if(!workshop.equals(selected)){newConversation();}
+        boolean changed=!workshop.equals(selected);
+        if(changed)newConversation();
         workshop=selected;code=selected.equals("Code");
         for(java.util.Map.Entry<String,Button> tab:tabs.entrySet()){
             tab.getValue().setSelected(selected.equals(tab.getKey()));tab.getValue().setEnabled(!busy);
@@ -621,6 +720,14 @@ public final class MainActivity extends Activity {
         prompt.setHint(hint);
         if (thread == null) conversationTitle.setText(workshop);
         updateWelcome();
+        if(changed&&emptyState.getVisibility()==View.VISIBLE){
+            emptyState.animate().cancel();
+            emptyState.setAlpha(1f);
+            if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                emptyState.setAlpha(.72f);
+                emptyState.animate().alpha(1f).setDuration(150).start();
+            }
+        }
     }
     private NetworkCapabilities networkCapabilities(){
         ConnectivityManager cm=(ConnectivityManager)getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -640,7 +747,10 @@ public final class MainActivity extends Activity {
             connection.setText("Internet non vérifié · calcul toujours local");
         }
     }
-    @Override protected void onResume(){super.onResume();if(connection!=null)refreshNetwork();}
+    @Override protected void onResume(){super.onResume();foreground=true;if(connection!=null)refreshNetwork();}
+    @Override protected void onStop(){foreground=false;releaseModelSoon();super.onStop();}
+    @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)releaseModelSoon();}
+    @Override public void onLowMemory(){super.onLowMemory();releaseModelSoon();}
     private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(nativeReady&&!busy&&model!=null);pick.setEnabled(!busy);download.setEnabled(!busy);stop.setEnabled(busy);select(workshop);if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
         if(req==43){
@@ -667,21 +777,108 @@ public final class MainActivity extends Activity {
             if(added.isEmpty())throw new IOException("Aucun texte extrait.");
             runOnUiThread(()->{if(isDestroyed())return;if(!cancelled.get()&&added.length()+prompt.length()+1<=6000){prompt.append("\n"+added);finishJob("Pièce jointe intégrée.");}else finishJob("Import annulé ou contexte mobile dépassé (6 000 caractères).");});
         }catch(Exception e){runOnUiThread(()->finishJob("Pièce jointe · "+e.getMessage()));}});return;
-    }if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
-    private void start(boolean test){if(busy||!nativeReady||model==null)return;String q=test?(media()?(workshop.equals("Musique")?"Une mélodie au piano":"Un soleil sur la mer"):"Réponds OK."):prompt.getText().toString().trim();if(q.isEmpty()){state.setText("Écris une demande.");return;}if(q.length()>6000){state.setText("Demande trop longue pour ce profil.");return;}File selected=model;String past=thread==null||test?"":conversations.read(thread);
-    String recent=past.substring(Math.max(0,past.length()-2200));
-    boolean creating=media();String kind=workshop;String request=creating?MediaWorkshop.instructions(kind)+q:recent+(code?"Réponds avec du code et des explications utiles :\n"+q:q);busy=true;cancelled.set(false);resetStop();refresh();output.setText("");state.setText("Calcul local… (aucune requête Internet)");worker.submit(()->{try{byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,Math.min(4,Runtime.getRuntime().availableProcessors()),creating?MediaWorkshop.grammar(kind):null);String answer=new String(result,StandardCharsets.UTF_8);if(creating){
-                    String id=java.util.UUID.randomUUID().toString();File dir=creation(id);
+    }if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;releaseModelSoon();model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
+    private void start(boolean test){
+        if(busy||!nativeReady||model==null)return;
+        String q=test?(media()?(workshop.equals("Musique")?"Une mélodie au piano":"Un soleil sur la mer"):"Réponds OK."):prompt.getText().toString().trim();
+        if(q.isEmpty()){state.setText("Écris une demande.");return;}
+        if(q.length()>6000){state.setText("Demande trop longue pour ce profil.");return;}
+        final File selected=model;
+        final boolean creating=media(), coding=code;
+        final String kind=workshop, previousThread=thread;
+        final String nextThread=previousThread==null?java.util.UUID.randomUUID().toString():previousThread;
+        final boolean retain=canCache(selected);
+        final String cacheKey=selected.getAbsolutePath()+":"+selected.length()+":"+selected.lastModified();
+        final ResponseBuffer buffer=creating?null:new ResponseBuffer();
+        ui.removeCallbacks(expireCache);
+        busy=true;cancelled.set(false);resetStop();refresh();
+        output.setText("");
+        state.setText("Calcul local… (aucune requête Internet)");
+        final TextView pendingQuestion;
+        final TextView pendingAnswer;
+        if(!creating&&!test){
+            pendingQuestion=addQuestion(q);
+            pendingAnswer=addAnswer("");
+            if(previousThread==null)conversationTitle.setText(q);
+        }else{
+            pendingQuestion=null;
+            pendingAnswer=creating?null:output;
+        }
+        if(buffer!=null){
+            activeStream=buffer;
+            liveAnswer=pendingAnswer;
+            streamShown=false;
+            ui.post(streamTick);
+            followBottom(true);
+        }
+        worker.submit(()->{
+            try{
+                String recent=previousThread==null||test?"":conversations.recent(previousThread,2200);
+                String request=creating?MediaWorkshop.instructions(kind)+q:recent+(coding?"Réponds avec du code et des explications utiles :\n"+q:q);
+                // Keep spare CPU capacity for the UI, including on entry-level devices.
+                int threads=Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors()-1));
+                byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,threads,creating?MediaWorkshop.grammar(kind):null,cacheKey,retain,buffer);
+                if(cancelled.get())throw new IOException("Génération annulée");
+                if(result==null)throw new IOException("Réponse locale indisponible");
+                String answer=new String(result,StandardCharsets.UTF_8);
+                if(creating){
+                    String id=java.util.UUID.randomUUID().toString();
+                    File dir=creation(id);
                     File file=MediaWorkshop.render(dir,kind,answer,cancelled::get);
                     try{conversations.add(kind,id,q,file.getName());}catch(Exception e){Attachments.erase(dir);throw e;}
-                    runOnUiThread(()->{if(isDestroyed())return;thread=id;renderMessages();preview(file);finishJob("Création enregistrée · "+file.getName());});
+                    runOnUiThread(()->{
+                        if(isDestroyed())return;
+                        thread=id;renderMessages();preview(file);
+                        finishJob("Création enregistrée · "+file.getName());
+                        scheduleCacheRelease();
+                    });
                     return;
                 }
-                runOnUiThread(()->{if(isDestroyed())return;if(!test){
-                    if(thread==null)thread=java.util.UUID.randomUUID().toString();
-                    conversations.add(category(),thread,q,answer);renderMessages();if (prompt.getText().toString().trim().equals(q)) prompt.setText("");
-                }else output.setText(answer);
-                finishJob(test?"Test local réussi.":"Génération terminée · modèle déchargé.");});}catch(Exception e){runOnUiThread(()->finishJob("Génération : "+e.getMessage()));}});}
+                if(!test)conversations.add(kind,nextThread,q,answer);
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    drainStream();
+                    boolean follow=nearBottom();
+                    endStream();
+                    if(!test){
+                        thread=nextThread;
+                        pendingAnswer.setText(answer);
+                        if(prompt.getText().toString().trim().equals(q))prompt.setText("");
+                    }else output.setText(answer);
+                    finishJob(test?"Test local réussi.":"Génération terminée · réponse locale.");
+                    followBottom(follow);
+                    scheduleCacheRelease();
+                });
+            }catch(Exception e){
+                releaseNativeCache();
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    endStream();
+                    if(pendingQuestion!=null)messages.removeView(pendingQuestion);
+                    if(pendingAnswer!=null&&pendingAnswer!=output)messages.removeView(pendingAnswer);
+                    if(test)output.setText("");
+                    finishJob(cancelled.get()?"Génération annulée.":"Génération : "+e.getMessage());
+                });
+            }
+        });
+    }
     private void finishJob(String s){if(isDestroyed())return;busy=false;state.setText(s);refresh();}
-    @Override protected void onDestroy(){cancelled.set(true);if(nativeReady)stopNative();if(player!=null)player.release();if(videoPreview!=null)videoPreview.stopPlayback();worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){
+        cancelled.set(true);
+        ui.removeCallbacksAndMessages(null);
+        endStream();
+        if(nativeReady)stopNative();
+        if(player!=null)player.release();
+        if(videoPreview!=null)videoPreview.stopPlayback();
+        // Queue cleanup after any outstanding inference or import; never wait
+        // for the native lock or SQLite on the main thread.
+        if(!worker.isShutdown()){
+            worker.execute(()->{
+                if(nativeReady)releaseNativeCache();
+                if(conversations!=null)conversations.close();
+            });
+            worker.shutdown();
+        }
+        super.onDestroy();
+    }
 }

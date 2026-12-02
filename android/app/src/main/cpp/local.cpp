@@ -6,14 +6,31 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <chrono>
+#include <utility>
+#include <android/log.h>
 #include "llama.h"
 static std::atomic<bool> stopped{false};
 static std::once_flag initialized;
 static std::mutex execution;
+// The cache owns at most one mmap-backed model, never a KV/context allocation.
+// All accesses and destruction are serialized with inference.
+using ModelPtr = std::unique_ptr<llama_model,decltype(&llama_model_free)>;
+static ModelPtr cached_model(nullptr,llama_model_free);
+static std::string cached_key;
+static void clear_cache(){
+  cached_model.reset();
+  cached_key.clear();
+}
+extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_releaseNativeCache(JNIEnv*,jclass){
+  std::lock_guard<std::mutex> lock(execution);
+  if(cached_model) __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","model cache released");
+  clear_cache();
+}
 static void fail(JNIEnv *env, const char *msg) { env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),msg); }
 extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_resetStop(JNIEnv*,jclass){stopped=false;}
 extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_stopNative(JNIEnv*,jclass){stopped=true;}
-extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_generateNative(JNIEnv *env,jclass,jstring path,jbyteArray input,jint max_tokens,jint threads,jstring grammar) {
+extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_generateNative(JNIEnv *env,jclass,jstring path,jbyteArray input,jint max_tokens,jint threads,jstring grammar,jstring cache_key,jboolean keep_model,jobject listener) {
   std::lock_guard<std::mutex> lock(execution);
   try {
     if(stopped) throw std::runtime_error("Generation annulee");
@@ -23,8 +40,22 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     std::string file(raw); env->ReleaseStringUTFChars(path,raw);
     std::string prompt(env->GetArrayLength(input),'\0');
     env->GetByteArrayRegion(input,0,prompt.size(),reinterpret_cast<jbyte*>(prompt.data()));
-    auto mp=llama_model_default_params(); mp.n_gpu_layers=0; mp.use_mmap=true;
-    std::unique_ptr<llama_model,decltype(&llama_model_free)> model(llama_model_load_from_file(file.c_str(),mp),llama_model_free);
+    std::string key;
+    if(cache_key){
+      const char *k=env->GetStringUTFChars(cache_key,nullptr);
+      if(!k) return nullptr;
+      key.assign(k); env->ReleaseStringUTFChars(cache_key,k);
+    }
+    ModelPtr model(nullptr,llama_model_free);
+    if(keep_model && cached_model && !key.empty() && cached_key==key){
+      model=std::move(cached_model);cached_key.clear();
+      __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","model cache hit");
+    }else{
+      clear_cache();
+      auto mp=llama_model_default_params(); mp.n_gpu_layers=0; mp.use_mmap=true;
+      model.reset(llama_model_load_from_file(file.c_str(),mp));
+      __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","model load; cache eligible=%d",(int)keep_model);
+    }
     if(!model) throw std::runtime_error("Modele GGUF incompatible ou memoire insuffisante");
     if(stopped) throw std::runtime_error("Generation annulee");
     const char *tmpl=llama_model_chat_template(model.get(),nullptr);
@@ -44,15 +75,27 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     llama_set_abort_callback(ctx.get(),[](void*)->bool{return stopped.load();},nullptr);
     if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data(),tokens.size()))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec du calcul initial");
     std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
+    if(!sampler) throw std::runtime_error("Echantillonneur non disponible");
     if(grammar){
       const char *rules=env->GetStringUTFChars(grammar,nullptr);if(!rules)return nullptr;
       auto *constraint=llama_sampler_init_grammar(vocab,rules,"root");env->ReleaseStringUTFChars(grammar,rules);
       if(!constraint)throw std::runtime_error("Format du média invalide");
       llama_sampler_chain_add(sampler.get(),constraint);
     }
-    llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
-    if(!sampler) throw std::runtime_error("Echantillonneur non disponible");
+    auto *greedy=llama_sampler_init_greedy();
+    if(!greedy) throw std::runtime_error("Echantillonneur non disponible");
+    llama_sampler_chain_add(sampler.get(),greedy);
     std::string out;
+    jmethodID on_snapshot=nullptr;
+    if(listener){
+      jclass cls=env->GetObjectClass(listener);
+      if(!cls)return nullptr;
+      on_snapshot=env->GetMethodID(cls,"onSnapshot","([B)V");
+      env->DeleteLocalRef(cls);
+      if(!on_snapshot)return nullptr;
+    }
+    bool sent=false;
+    auto last=std::chrono::steady_clock::now();
     int limit=std::min({(int)max_tokens,1024,2048-(int)tokens.size()});
     for(int i=0;i<limit && !stopped;i++){
       llama_token token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
@@ -60,10 +103,35 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       char small[256]; int len=llama_token_to_piece(vocab,token,small,sizeof(small),0,false);
       if(len>=0) out.append(small,len);
       else {std::vector<char> buf(-len); len=llama_token_to_piece(vocab,token,buf.data(),buf.size(),0,false); if(len<0) throw std::runtime_error("Token invalide"); out.append(buf.data(),len);}
+      // Send cumulative UTF-8 bytes at most every 80 ms. The Java UI
+      // coalesces snapshots and does not enqueue a redraw for each token.
+      auto now=std::chrono::steady_clock::now();
+      if(on_snapshot && !out.empty() && (!sent || now-last>=std::chrono::milliseconds(80))){
+        jbyteArray snapshot=env->NewByteArray((jsize)out.size());
+        if(!snapshot)return nullptr;
+        env->SetByteArrayRegion(snapshot,0,(jsize)out.size(),reinterpret_cast<const jbyte*>(out.data()));
+        if(!env->ExceptionCheck())env->CallVoidMethod(listener,on_snapshot,snapshot);
+        env->DeleteLocalRef(snapshot);
+        if(env->ExceptionCheck())return nullptr;
+        if(!sent)__android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","first response snapshot");
+        sent=true;last=now;
+      }
       if(i+1<limit && !stopped && llama_decode(ctx.get(),llama_batch_get_one(&token,1))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec de la generation");
     }
     if(stopped) throw std::runtime_error("Generation annulee");
     if(out.empty()) throw std::runtime_error("Le modele n'a produit aucun texte");
-    jbyteArray result=env->NewByteArray(out.size()); if(result) env->SetByteArrayRegion(result,0,out.size(),reinterpret_cast<const jbyte*>(out.data())); return result;
-  } catch(const std::exception &e){fail(env,e.what());return nullptr;}
+    jbyteArray result=env->NewByteArray((jsize)out.size());
+    if(!result)return nullptr;
+    env->SetByteArrayRegion(result,0,(jsize)out.size(),reinterpret_cast<const jbyte*>(out.data()));
+    if(env->ExceptionCheck())return nullptr;
+    // KV state is never kept between requests. Destroy context and sampler
+    // before retaining the model; failed/cancelled requests retain nothing.
+    sampler.reset();
+    ctx.reset();
+    if(keep_model && !key.empty()){
+      cached_model=std::move(model);cached_key=key;
+      __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","model cached");
+    }
+    return result;
+  } catch(const std::exception &e){if(!env->ExceptionCheck())fail(env,e.what());return nullptr;}
 }

@@ -153,7 +153,10 @@ def generate_reply(question):
     until = time.monotonic() + 300
     while time.monotonic() < until:
         nodes = view()
-        if question in nodes and "Arrêter" not in nodes:
+        # The response follows the bottom of the chat; long replies can
+        # move the question above the viewport. The history test below
+        # verifies the actual saved question and reopens the discussion.
+        if "Arrêter" not in nodes and "↑" in nodes:
             if any(node.get("class") == "android.widget.EditText" and text != question
                    for text, node in nodes.items()):
                 return
@@ -169,6 +172,18 @@ for category, question in [("Texte", "Reply with OK"), ("Code", "Print 42 in Pyt
     tap(nodes[question])
     assert question in view()
     print("PASS : envoi et reprise", category, flush=True)
+
+stream_log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+assert "first response snapshot" in stream_log, "Native streaming callback missing"
+assert "response displayed progressively" in stream_log, "UI never consumed a response snapshot"
+print("PASS : snapshots natifs affichés par l'interface")
+for line in stream_log.splitlines():
+    if "model cache" in line or "model load" in line:
+        print(line)
+# Report the emulator's real frame and memory observations, without
+# pretending they establish 120 Hz on physical hardware.
+print(adb("shell","dumpsys","gfxinfo",PACKAGE).split("View hierarchy:")[0][-12000:])
+print(adb("shell","dumpsys","meminfo",PACKAGE)[-10000:])
 
 enter_prompt("Brouillon mobile")
 # A background process kill retains the task, like Android reclaiming memory.

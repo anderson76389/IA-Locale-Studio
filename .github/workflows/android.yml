@@ -38,6 +38,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/model-tests"
           javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/ModelFiles.java android/tests/ModelFilesTest.java
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.ModelFilesTest
+          javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/ResponseBuffer.java android/tests/ResponseBufferTest.java
+          java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.ResponseBufferTest
       - name: Installer les outils Android
         uses: android-actions/setup-android@v3
         with:
