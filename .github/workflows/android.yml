@@ -107,6 +107,19 @@ jobs:
           PY
           cd dist
           sha256sum IA-Locale-Studio.apk > SHA256SUMS.txt
+      - name: Préparer deux APK de mise à jour pour les tests uniquement
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export IA_VERSION_CODE=$((1000001 + GITHUB_RUN_NUMBER))
+          export IA_VERSION_NAME="0.2.$((GITHUB_RUN_NUMBER + 1))"
+          (cd android && gradle --no-daemon --max-workers=2 :app:assembleDebug)
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/claude-upgrade.apk"
+          # This ephemeral key is only a negative test fixture, never published.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/negative-test.p12" -storetype PKCS12 -storepass testonly123 -keypass testonly123 -alias negative -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Negative Fixture"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/negative-test.p12" --ks-key-alias negative --ks-pass pass:testonly123 --key-pass pass:testonly123 --out "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "$RUNNER_TEMP/claude-upgrade.apk"
+          rm -f "$RUNNER_TEMP/negative-test.p12"
       - name: Activer KVM pour l’émulateur
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -119,7 +132,11 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk
+          script: |
+            python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "0.2.$((GITHUB_RUN_NUMBER + 1))"
+            fi
       - name: Conserver les captures réelles de l’interface
         if: always()
         uses: actions/upload-artifact@v4
