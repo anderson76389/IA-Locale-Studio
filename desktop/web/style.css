@@ -134,3 +134,5 @@
  .banner-actions button{font-size:11px;padding:6px 9px;min-height:34px}
  .update-symbol{display:none}
 }
+
+#banner-progress{height:6px;max-width:90px;accent-color:var(--accent);border-radius:8px;overflow:hidden}#banner-progress[hidden]{display:none}@media(max-width:600px){#banner-progress{max-width:none;flex-basis:100%;width:100%}}

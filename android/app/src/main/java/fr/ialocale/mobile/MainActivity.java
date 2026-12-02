@@ -137,22 +137,59 @@ public final class MainActivity extends Activity {
     private String display(File f){return getPreferences(0).getString("name-"+f.getName(),f.getName());}
     private void models(){
         if(busy)return;
+        LinearLayout list=column();android.app.Dialog dialog=page("Modèles installés",false,list,this::showModelSettings);
         File[] files=new File(getFilesDir(),"models").listFiles((d,n)->n.endsWith(".gguf"));
-        if(files==null||files.length==0){state.setText("Aucun modèle installé.");return;}
-        String[] names=new String[files.length];
-        for(int i=0;i<files.length;i++)names[i]=display(files[i])+" · "+files[i].length()/1048576+" Mio";
-        new android.app.AlertDialog.Builder(this).setTitle("Modèles · "+getFilesDir().getUsableSpace()/1048576+" Mio libres")
-            .setItems(names,(dialog,index)->{
-                File f=files[index];
-                new android.app.AlertDialog.Builder(this).setTitle(names[index])
-                .setPositiveButton("Utiliser",(a,b)->{if(!f.equals(model))releaseModelSoon();model=f;getPreferences(0).edit().putString("model",f.getName()).apply();refresh();})
-                .setNegativeButton("Supprimer définitivement",(a,b)->{
-                    releaseModelSoon();
-                    if(!f.delete()){state.setText("Suppression impossible.");return;}
-                    if(f.equals(model)){model=null;getPreferences(0).edit().remove("model").apply();}
-                    getPreferences(0).edit().remove("name-"+f.getName()).apply();refresh();
-                }).setNeutralButton("Annuler",null).show();
-            }).show();
+        if(files==null||files.length==0){
+            LinearLayout empty=group(list,"Aucun modèle installé");
+            row(empty,"search","Bibliothèque Hugging Face","Découvrir des modèles",()->{dialog.dismiss();showCatalog();});
+            row(empty,"folder","Importer un modèle GGUF","Choisir un fichier local",()->{dialog.dismiss();pick.performClick();});
+        }else{
+            java.util.Arrays.sort(files,java.util.Comparator.comparing(this::display,String.CASE_INSENSITIVE_ORDER));
+            LinearLayout installed=group(list,"Modèles sur cet appareil");
+            for(File f:files){
+                String info=(f.length()/1048576)+" Mio"+(f.equals(model)?" · Sélectionné":"");
+                row(installed,f.equals(model)?"check":"database",display(f),info,()->{dialog.dismiss();showInstalledModel(f);});
+            }
+        }
+        showFullPage(dialog);
+    }
+
+    private void showInstalledModel(File file){
+        if(busy)return;
+        LinearLayout list=column();android.app.Dialog dialog=page("Modèle local",false,list,this::models);
+        LinearLayout info=group(list,"Modèle");
+        TextView title=label(display(file),19);title.setPadding(dp(16),dp(14),dp(16),dp(4));info.addView(title);
+        TextView size=MobileChrome.caption(this,(file.length()/1048576)+" Mio · GGUF",13);
+        size.setPadding(dp(16),0,dp(16),dp(14));info.addView(size);
+        LinearLayout actions=group(list,"Gestion");
+        row(actions,"check","Utiliser ce modèle","Le sélectionner pour le prochain calcul",()->{
+            dialog.dismiss();
+            if(!file.equals(model))releaseModelSoon();
+            model=file;getPreferences(0).edit().putString("model",file.getName()).apply();
+            refresh();state.setText("Modèle sélectionné.");
+        });
+        row(actions,"folder","Supprimer définitivement","Retirer le fichier du stockage local",()->{
+            new android.app.AlertDialog.Builder(this).setTitle("Supprimer le modèle ?")
+                .setMessage(display(file)+" sera supprimé. Les conversations restent disponibles.")
+                .setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(a,b)->{
+                    dialog.dismiss();busy=true;cancelled.set(false);refresh();stop.setEnabled(false);
+                    state.setText("Suppression du modèle…");
+                    worker.execute(()->{
+                        if(nativeReady)releaseNativeCache();
+                        boolean removed=file.delete();
+                        ui.post(()->{
+                            if(isDestroyed())return;
+                            if(removed){
+                                if(file.equals(model)){model=null;getPreferences(0).edit().remove("model").apply();}
+                                getPreferences(0).edit().remove("name-"+file.getName()).apply();
+                            }
+                            finishJob(removed?"Modèle supprimé.":"Suppression impossible.");
+                            models();
+                        });
+                    });
+                }).show();
+        });
+        showFullPage(dialog);
     }
     private void newConversation() {
         conversationRevision++;
@@ -792,7 +829,7 @@ public final class MainActivity extends Activity {
     }
 
     private void option(LinearLayout list,String title,String description,Runnable action){
-        String glyph="chevron";
+        String glyph="database";
         if(title.contains("Hugging")||title.equals("Rechercher"))glyph="search";
         else if(title.contains("Importer"))glyph="folder";
         else if(title.contains("Vosk"))glyph="mic";
@@ -895,7 +932,7 @@ public final class MainActivity extends Activity {
         option(list,"Modèle de transcription Vosk","",()->{dialog.dismiss();speechAction.performClick();});
         option(list,"Tester hors ligne","",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
         dialog.show();
-        dialog.getWindow().setLayout(-1,Math.min(dp(450),getResources().getDisplayMetrics().heightPixels-dp(56)));
+        dialog.getWindow().setLayout(-1,Math.min(dp(550),getResources().getDisplayMetrics().heightPixels-dp(56)));
     }
 
     private void showSettingsPage(){
@@ -940,7 +977,7 @@ public final class MainActivity extends Activity {
         LinearLayout engine=group(list,"Moteur local");
         row(engine,"cpu","Tester hors ligne","Vérifier le calcul sur l’appareil",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
         row(engine,"refresh","Libérer le modèle de la mémoire","Vider le cache sans effacer les données",()->{dialog.dismiss();releaseModelSoon();state.setText("Libération du cache demandée.");});
-        TextView detail=MobileChrome.caption(this,"Le nombre de threads s’adapte à la mémoire disponible, au mode économie et à la température.",13);
+        TextView detail=MobileChrome.caption(this,"Le calcul s’adapte au mode économie et à la température. Le cache dépend de la mémoire disponible.",13);
         detail.setPadding(dp(10),dp(14),dp(10),0);list.addView(detail);
         showFullPage(dialog);
     }
@@ -1047,12 +1084,12 @@ public final class MainActivity extends Activity {
                 if(isDestroyed())return;
                 boolean requested=manualUpdateCheck;manualUpdateCheck=false;checkingUpdate=false;
                 if(!requested&&!autoUpdates())return;
-                if(result!=null&&!busy){
+                if(result!=null){
                     availableUpdate=result;
                     if(requested){
                         getPreferences(0).edit().remove("dismissed-update").apply();
                         updateError="";
-                        state.setText(result.available?"Claude "+result.version+" disponible.":"Claude est à jour.");
+                        if(!busy)state.setText(result.available?"Claude "+result.version+" disponible.":"Claude est à jour.");
                     }
                     refreshUpdateBanner();
                 }else if(requested&&!busy)state.setText(error.isEmpty()?"Recherche terminée.":"Mise à jour · "+error);

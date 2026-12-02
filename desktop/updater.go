@@ -147,7 +147,26 @@ func verifyFile(path,digest string)error{
     if !digestPattern.MatchString(digest)||h!=strings.ToLower(digest){return errors.New("SHA-256 incorrect : fichier refusé")}
     return nil
 }
-func downloadUpdate(ctx context.Context,c *http.Client,offer updateOffer,target string)(stagedUpdate,error){
+// Progress is measured from actual bytes received, never a timer.
+type updateProgressReader struct {
+    r io.Reader
+    received,total int64
+    last time.Time
+    notify func(int)
+}
+func (p *updateProgressReader) Read(b []byte)(int,error){
+    n,e:=p.r.Read(b)
+    p.received+=int64(n)
+    now:=time.Now()
+    if p.notify!=nil&&p.total>0&&(p.last.IsZero()||now.Sub(p.last)>=250*time.Millisecond||e==io.EOF){
+        percent:=p.received*100/p.total
+        if percent>100{percent=100}
+        p.notify(int(percent));p.last=now
+    }
+    return n,e
+}
+
+func downloadUpdate(ctx context.Context,c *http.Client,offer updateOffer,target string,progress func(int))(stagedUpdate,error){
     var stage stagedUpdate
     if !offer.Available||!newer(offer.Latest,appVersion){return stage,errors.New("Aucune version plus récente")}
     name:=updateAssetName()
@@ -159,7 +178,9 @@ func downloadUpdate(ctx context.Context,c *http.Client,offer updateOffer,target 
     res,e:=updateGet(ctx,c,releaseURL(offer.Latest,name));if e!=nil{return stage,e}
     defer res.Body.Close()
     f,e:=os.OpenFile(candidate,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0700);if e!=nil{return stage,e}
-    h:=sha256.New();n,e:=io.Copy(io.MultiWriter(f,h),io.LimitReader(res.Body,offer.Size+1))
+    h:=sha256.New()
+    meter:=&updateProgressReader{r:io.LimitReader(res.Body,offer.Size+1),total:offer.Size,notify:progress}
+    n,e:=io.Copy(io.MultiWriter(f,h),meter)
     if e==nil{e=f.Sync()};ce:=f.Close();if e==nil{e=ce}
     if e!=nil{return stage,e}
     if n!=offer.Size||hex.EncodeToString(h.Sum(nil))!=digest{return stage,errors.New("Téléchargement incomplet ou empreinte incorrecte")}
@@ -188,10 +209,12 @@ func (s *Studio) updateAPI(w http.ResponseWriter,r *http.Request){
             if !o.Available||o.Latest!=q.Version{return errors.New("La release a changé ; vérifiez de nouveau")}
             target,e:=executableTarget();if e!=nil{return e}
             s.change(func(j *Job){j.Text="Téléchargement de Claude "+o.Latest+"…"})
-            stage,e:=downloadUpdate(ctx,updateClient(),o,target);if e!=nil{return e}
+            stage,e:=downloadUpdate(ctx,updateClient(),o,target,func(p int){
+                s.change(func(j *Job){j.Progress=fmt.Sprintf("%d %%",p)})
+            });if e!=nil{return e}
             s.mu.Lock();old:=s.staged;s.staged=stage;s.mu.Unlock()
             if old.Dir!=""{_ = os.RemoveAll(old.Dir)}
-            s.change(func(j *Job){j.Text="Version "+o.Latest+" téléchargée et vérifiée. Redémarrage à confirmer."})
+            s.change(func(j *Job){j.Text="Version "+o.Latest+" téléchargée et vérifiée. Redémarrage à confirmer.";j.Progress=""})
             return nil
         })
         if e!=nil{reject(w,409,e.Error());return};writeJSON(w,202,j)
