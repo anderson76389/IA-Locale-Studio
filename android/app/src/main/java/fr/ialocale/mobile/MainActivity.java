@@ -57,6 +57,10 @@ public final class MainActivity extends Activity {
     private Conversations conversations;
     private String thread;
     private LinearLayout messages;
+    private Button olderMessages;
+    private static final int CHAT_PAGE_SIZE=24;
+    private long oldestMessage=Long.MAX_VALUE,conversationRevision;
+    private boolean loadingConversation;
     private TextView brand, conversationTitle, welcomeTitle, welcomeDetail;
     private LinearLayout emptyState;
     private android.app.Dialog drawer;
@@ -141,6 +145,11 @@ public final class MainActivity extends Activity {
             }).show();
     }
     private void newConversation() {
+        conversationRevision++;
+        loadingConversation=false;
+        oldestMessage=Long.MAX_VALUE;
+        clearFollow();
+        if(olderMessages!=null)olderMessages.setVisibility(View.GONE);
         thread = null;
         preview(null);
         output.setText("");
@@ -149,9 +158,12 @@ public final class MainActivity extends Activity {
         state.setText("");
         conversationTitle.setText(workshop);
         updateWelcome();
+        if(run!=null)run.setEnabled(nativeReady&&!busy&&model!=null);
+        if(chatScroll!=null)chatScroll.scrollTo(0,0);
     }
 
-    private TextView addQuestion(String text){
+    private TextView addQuestion(String text){return addQuestion(text,-1);}
+    private TextView addQuestion(String text,int index){
         TextView question=label(text,16);
         question.setTextIsSelectable(true);
         question.setPadding(dp(16),dp(10),dp(16),dp(10));
@@ -159,28 +171,81 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams bubble=new LinearLayout.LayoutParams(-2,-2);
         bubble.gravity=android.view.Gravity.END;
         bubble.setMargins(dp(34),dp(12),0,dp(6));
-        messages.addView(question,bubble);
+        messages.addView(question,index,bubble);
         return question;
     }
 
-    private TextView addAnswer(String text){
+    private TextView addAnswer(String text){return addAnswer(text,-1);}
+    private TextView addAnswer(String text,int index){
         TextView answer=label(text,17);
         answer.setTextIsSelectable(true);
         answer.setLineSpacing(dp(3),1);
         answer.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
         answer.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
-        messages.addView(answer);
+        messages.addView(answer,index);
         return answer;
     }
 
-    private void renderMessages() {
+    private void renderMessages(){
+        conversationRevision++;
+        loadingConversation=false;
+        oldestMessage=Long.MAX_VALUE;
         messages.removeAllViews();
-        for(String[] turn:conversations.turns(thread)){
-            addQuestion(turn[0]);
-            if(messages.getChildCount()==1)conversationTitle.setText(turn[0]);
-            if(!media())addAnswer(turn[1]);
-        }
+        olderMessages.setVisibility(View.GONE);
         updateWelcome();
+        loadConversationPage(true);
+    }
+
+    private void loadConversationPage(boolean initial){
+        if(thread==null||loadingConversation||isDestroyed())return;
+        final String selectedThread=thread;
+        final long revision=conversationRevision,before=initial?Long.MAX_VALUE:oldestMessage;
+        final boolean mediaThread=media();
+        loadingConversation=true;
+        run.setEnabled(false);
+        olderMessages.setEnabled(false);
+        worker.execute(()->{
+            try{
+                Conversations.Page page=conversations.page(selectedThread,before,CHAT_PAGE_SIZE);
+                ui.post(()->{
+                    if(isDestroyed()||revision!=conversationRevision||!selectedThread.equals(thread))return;
+                    int oldHeight=chatScroll.getChildAt(0).getHeight(),oldY=chatScroll.getScrollY();
+                    int index=0;
+                    for(Conversations.Turn turn:page.turns){
+                        addQuestion(turn.prompt,index++);
+                        if(!mediaThread)addAnswer(turn.answer,index++);
+                    }
+                    if(!page.turns.isEmpty())oldestMessage=page.turns.get(0).id;
+                    if(page.title!=null)conversationTitle.setText(page.title);
+                    olderMessages.setVisibility(page.hasOlder?View.VISIBLE:View.GONE);
+                    olderMessages.setEnabled(page.hasOlder);
+                    loadingConversation=false;
+                    refresh();
+                    if(initial&&page.turns.size()>1)followBottom(true);
+                    else if(!initial){
+                        clearFollow();
+                        long epoch=scrollEpoch;
+                        scrollFollow=()->{
+                            clearFollow();
+                            if(!isDestroyed()&&revision==conversationRevision&&epoch==scrollEpoch&&!fingerOnChat)
+                                chatScroll.scrollTo(0,Math.max(0,oldY+chatScroll.getChildAt(0).getHeight()-oldHeight));
+                            return true;
+                        };
+                        chatScroll.getViewTreeObserver().addOnPreDrawListener(scrollFollow);
+                        chatScroll.invalidate();
+                    }
+                });
+            }catch(Exception e){
+                ui.post(()->{
+                    if(isDestroyed()||revision!=conversationRevision||!selectedThread.equals(thread))return;
+                    loadingConversation=false;
+                    olderMessages.setEnabled(true);
+                    // Permit a retry of the same initial page, not a new conversation.
+                    if(initial)olderMessages.setVisibility(View.VISIBLE);
+                    state.setText("Historique indisponible · "+e.getMessage());refresh();
+                });
+            }
+        });
     }
 
     private boolean nearBottom(){
@@ -302,7 +367,9 @@ public final class MainActivity extends Activity {
         results.addView(list,new FrameLayout.LayoutParams(-1,-1));
         results.addView(noResults,new FrameLayout.LayoutParams(-1,-1));
         panel.addView(results,new LinearLayout.LayoutParams(-1,0,1));
-        java.util.ArrayList<String[]> entries=conversations.list(category());
+        final android.app.Dialog opened=drawer;
+        final String historyCategory=category();
+        final long[] queryRevision={0};
         java.util.ArrayList<String[]> filtered=new java.util.ArrayList<>();
         BaseAdapter adapter=new BaseAdapter(){
             public int getCount(){return filtered.size();}
@@ -311,7 +378,11 @@ public final class MainActivity extends Activity {
             public View getView(int position,View convertView,android.view.ViewGroup parent){
                 String[] row=filtered.get(position);
                 Button item=convertView instanceof Button?(Button)convertView:button("",v->{});
-                MobileChrome.configure(item,row[0].equals(thread)?MobileChrome.SELECTED:Color.TRANSPARENT,MobileChrome.TEXT,24);
+                boolean selected=row[0].equals(thread);
+                if(!java.util.Objects.equals(item.getTag(),selected)){
+                    MobileChrome.configure(item,selected?MobileChrome.SELECTED:Color.TRANSPARENT,MobileChrome.TEXT,24);
+                    item.setTag(selected);
+                }
                 item.setText(row[1]);
                 item.setSingleLine();
                 item.setMinHeight(dp(48));
@@ -327,12 +398,25 @@ public final class MainActivity extends Activity {
                 item.setOnLongClickListener(v->{
                     new android.app.AlertDialog.Builder(MainActivity.this).setMessage("Supprimer cette discussion ?")
                         .setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(d,i)->{
-                            if(media()&&!Attachments.erase(creation(row[0]))){
-                                drawer.dismiss();state.setText("Suppression du fichier impossible.");return;
-                            }
-                            conversations.remove(row[0]);
-                            if(row[0].equals(thread))newConversation();
-                            drawer.dismiss();history();
+                            final boolean removeMedia=media();
+                            opened.dismiss();
+                            busy=true;refresh();stop.setEnabled(false);
+                            state.setText("Suppression de la discussion…");
+                            worker.execute(()->{
+                                String error=null;
+                                try{
+                                    if(removeMedia&&!Attachments.erase(creation(row[0])))
+                                        throw new IOException("Suppression du fichier impossible.");
+                                    conversations.remove(row[0]);
+                                }catch(Exception e){error=e.getMessage();}
+                                final String failure=error;
+                                ui.post(()->{
+                                    if(isDestroyed())return;
+                                    if(failure==null&&row[0].equals(thread))newConversation();
+                                    finishJob(failure==null?"Discussion supprimée.":"Suppression impossible · "+failure);
+                                    history();
+                                });
+                            });
                         }).show();
                     return true;
                 });
@@ -342,24 +426,42 @@ public final class MainActivity extends Activity {
         list.setAdapter(adapter);
         list.setEmptyView(noResults);
         Runnable filter=()->{
-            filtered.clear();
-            String term=search.getText().toString().toLowerCase(java.util.Locale.ROOT);
-            for(String[] row:entries)
-                if(row[1].toLowerCase(java.util.Locale.ROOT).contains(term))filtered.add(row);
-            noResults.setText(term.isEmpty()?"Aucune discussion dans cet atelier":"Aucun résultat");
-            adapter.notifyDataSetChanged();
+            final long query=++queryRevision[0];
+            final String term=search.getText().toString().toLowerCase(java.util.Locale.ROOT);
+            worker.execute(()->{
+                java.util.ArrayList<String[]> matching=new java.util.ArrayList<>();
+                String failure=null;
+                try{
+                    for(String[] row:conversations.list(historyCategory))
+                        if(row[1].toLowerCase(java.util.Locale.ROOT).contains(term))matching.add(row);
+                }catch(Exception e){failure=e.getMessage();}
+                final String error=failure;
+                ui.post(()->{
+                    if(isDestroyed()||drawer!=opened||query!=queryRevision[0])return;
+                    filtered.clear();filtered.addAll(matching);
+                    noResults.setText(error!=null?"Historique indisponible":term.isEmpty()?"Aucune discussion dans cet atelier":"Aucun résultat");
+                    adapter.notifyDataSetChanged();
+                });
+            });
         };
         search.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int start,int count,int after){}
-            public void onTextChanged(CharSequence s,int start,int before,int count){filter.run();}
+            public void onTextChanged(CharSequence s,int start,int before,int count){
+                ++queryRevision[0];
+                ui.removeCallbacks(filter);ui.postDelayed(filter,120);
+            }
             public void afterTextChanged(android.text.Editable e){}
         });
+        noResults.setText("Chargement…");
         filter.run();
         Button settings=button("Paramètres",v->{drawer.dismiss();showSettingsPage();});
         MobileChrome.configure(settings,MobileChrome.CONTAINER,MobileChrome.TEXT,24);
         settings.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
         panel.addView(settings,new LinearLayout.LayoutParams(-1,dp(50)));
-        drawer.setOnDismissListener(d -> { if (drawer == d) { tabs.clear(); drawer = null; } });
+        drawer.setOnDismissListener(d -> {
+            ui.removeCallbacks(filter);
+            if(drawer==d){tabs.clear();drawer=null;}
+        });
         drawer.setContentView(panel);
         android.view.Window window = drawer.getWindow();
         window.setBackgroundDrawableResource(android.R.color.transparent);
@@ -467,6 +569,9 @@ public final class MainActivity extends Activity {
         output = label("", 17);
         output.setLineSpacing(dp(3), 1);
         output.setTextIsSelectable(true);
+        olderMessages=button("Afficher les messages précédents",v->loadConversationPage(oldestMessage==Long.MAX_VALUE));
+        olderMessages.setVisibility(View.GONE);
+        root.addView(olderMessages,new LinearLayout.LayoutParams(-1,dp(48)));
         messages = column();
         root.addView(messages);
         root.addView(output);
@@ -892,7 +997,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)releaseModelSoon();}
     @Override public void onLowMemory(){super.onLowMemory();releaseModelSoon();}
-    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(nativeReady&&!busy&&model!=null);pick.setEnabled(!busy);download.setEnabled(!busy);stop.setEnabled(busy);select(workshop);if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
+    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(nativeReady&&!busy&&!loadingConversation&&model!=null);pick.setEnabled(!busy);download.setEnabled(!busy);stop.setEnabled(busy);select(workshop);if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
         if(req==43){
             File source=exporting;exporting=null;
@@ -901,15 +1006,17 @@ public final class MainActivity extends Activity {
             Uri destination=data.getData();
             busy=true;cancelled.set(false);refresh();state.setText("Export de la création…");
             worker.submit(()->{
-                try(InputStream in=new BufferedInputStream(new FileInputStream(source));
-                    OutputStream raw=getContentResolver().openOutputStream(destination,"wt")){
-                    if(raw==null)throw new IOException("Destination inaccessible");
-                    byte[] chunk=new byte[65536];
-                    for(int n;(n=in.read(chunk))!=-1;){
-                        if(cancelled.get())throw new IOException("Export annulé ; fichier de destination éventuellement incomplet");
-                        raw.write(chunk,0,n);
+                try{
+                    try(InputStream in=new BufferedInputStream(new FileInputStream(source));
+                        OutputStream raw=getContentResolver().openOutputStream(destination,"wt")){
+                        if(raw==null)throw new IOException("Destination inaccessible");
+                        byte[] chunk=new byte[65536];
+                        for(int n;(n=in.read(chunk))!=-1;){
+                            if(cancelled.get())throw new IOException("Export annulé ; fichier de destination éventuellement incomplet");
+                            raw.write(chunk,0,n);
+                        }
+                        raw.flush();
                     }
-                    raw.flush();
                     ui.post(()->finishJob("Création exportée."));
                 }catch(Exception e){ui.post(()->finishJob("Export impossible · "+e.getMessage()));}
             });return;
@@ -933,7 +1040,7 @@ public final class MainActivity extends Activity {
         }catch(Exception e){runOnUiThread(()->finishJob("Pièce jointe · "+e.getMessage()));}});return;
     }if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;releaseModelSoon();model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
     private void start(boolean test){
-        if(busy||!nativeReady||model==null)return;
+        if(busy||loadingConversation||!nativeReady||model==null)return;
         String q=test?(media()?(workshop.equals("Musique")?"Une mélodie au piano":"Un soleil sur la mer"):"Réponds OK."):prompt.getText().toString().trim();
         if(q.isEmpty()){state.setText("Écris une demande.");return;}
         if(q.length()>6000){state.setText("Demande trop longue pour ce profil.");return;}
