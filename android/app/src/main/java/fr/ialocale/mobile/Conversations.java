@@ -36,12 +36,40 @@ final class Conversations extends SQLiteOpenHelper {
         }
         return rows;
     }
-    ArrayList<String[]> turns(String thread) {
-        ArrayList<String[]> turns = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT prompt, answer FROM turns WHERE thread=? ORDER BY id", new String[]{thread})) {
-            while (c.moveToNext()) turns.add(new String[]{c.getString(0), c.getString(1)});
+    static final class Turn {
+        final long id;
+        final String prompt,answer;
+        Turn(long id,String prompt,String answer){this.id=id;this.prompt=prompt;this.answer=answer;}
+    }
+    static final class Page {
+        final ArrayList<Turn> turns;
+        final boolean hasOlder;
+        final String title;
+        Page(ArrayList<Turn> turns,boolean hasOlder,String title){
+            this.turns=turns;this.hasOlder=hasOlder;this.title=title;
         }
-        return turns;
+    }
+
+    // Keyset paging uses the existing (thread,id) index, without OFFSET
+    // scans or loading every historical answer at once.
+    Page page(String thread,long before,int limit){
+        if(limit<1||limit>64)throw new IllegalArgumentException("Invalid page size");
+        ArrayList<Turn> result=new ArrayList<>(limit+1);
+        SQLiteDatabase db=getReadableDatabase();
+        try(Cursor c=db.rawQuery("SELECT id,prompt,answer FROM turns WHERE thread=? AND id<? ORDER BY id DESC LIMIT ?",
+                new String[]{thread,Long.toString(before),Integer.toString(limit+1)})){
+            while(c.moveToNext())result.add(new Turn(c.getLong(0),c.getString(1),c.getString(2)));
+        }
+        boolean more=result.size()>limit;
+        if(more)result.remove(result.size()-1);
+        java.util.Collections.reverse(result);
+        String title=null;
+        if(before==Long.MAX_VALUE){
+            try(Cursor c=db.rawQuery("SELECT prompt FROM turns WHERE thread=? ORDER BY id LIMIT 1",new String[]{thread})){
+                if(c.moveToFirst())title=c.getString(0);
+            }
+        }
+        return new Page(result,more,title);
     }
     String recent(String thread,int maxChars){
         StringBuilder text=new StringBuilder();

@@ -1,5 +1,6 @@
 """Exercise the published APK's native workshop navigation on a clean emulator."""
 import re
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -19,6 +20,44 @@ def view():
     root = ET.fromstring(adb("shell", "cat", DUMP))
     return {(node.get("text") or node.get("content-desc")): node.attrib for node in root.iter("node")
             if node.get("package") == PACKAGE and (node.get("text") or node.get("content-desc"))}
+
+
+def wait_visible(*labels, timeout=35):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        nodes=view()
+        if all(label in nodes for label in labels):
+            return nodes
+        time.sleep(0.25)
+    raise AssertionError(f"Contrôles non visibles : {labels} ; présents : {list(nodes)}")
+
+
+METRICS=Path("android-ui-metrics")
+METRICS.mkdir(exist_ok=True)
+measurements={}
+def reset_frames():
+    adb("shell","dumpsys","gfxinfo",PACKAGE,"reset")
+
+
+def record_phase(name):
+    gfx=adb("shell","dumpsys","gfxinfo",PACKAGE)
+    mem=adb("shell","dumpsys","meminfo",PACKAGE)
+    (METRICS/(name+"-frames.txt")).write_text(gfx,encoding="utf-8")
+    (METRICS/(name+"-memory.txt")).write_text(mem,encoding="utf-8")
+    total=re.search(r"Total frames rendered:\s*(\d+)",gfx)
+    jank=re.search(r"Janky frames:\s*(\d+)\s*\(([\d.]+)%\)",gfx)
+    pss=re.search(r"TOTAL PSS:\s*(\d+)",mem)
+    result={"frames":int(total.group(1)) if total else None,
+            "janky_frames":int(jank.group(1)) if jank else None,
+            "janky_percent":float(jank.group(2)) if jank else None,
+            "pss_kib":int(pss.group(1)) if pss else None}
+    if result["frames"] is not None and result["janky_frames"] is not None:
+        assert 0<=result["janky_frames"]<=result["frames"], result
+    measurements[name]=result
+    (METRICS/"summary.json").write_text(json.dumps({
+        "environment":"Android x86_64 emulator; UI automation adds overhead; no physical FPS certification",
+        "phases":measurements},indent=2),encoding="utf-8")
+    print("METRICS",name,json.dumps(result),flush=True)
 
 
 def capture(name):
@@ -73,6 +112,7 @@ first = view()
 assert "Claude" in first, "Le nom fixe Claude est absent"
 require_visible(first,"Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
 capture("01-chat-compact")
+reset_frames()
 tap(first["Choisir un modèle ▾"])
 sheet=view()
 require_visible(sheet,"Importer un modèle GGUF","Bibliothèque Hugging Face","Tester hors ligne")
@@ -98,6 +138,7 @@ tap(view()["Historique"])
 expect_workshop("Texte")
 adb("shell", "input", "keyevent", "4")
 print("PASS : installation, démarrage et sélection native Texte → Code → Texte")
+record_phase("01-navigation-sans-generation")
 
 import struct
 
@@ -161,10 +202,10 @@ tap(view()["Historique"])
 search = view()["Rechercher une discussion"]
 tap(search)
 adb("shell", "input", "text", "introuvable")
-assert "Aucun résultat" in view()
+wait_visible("Aucun résultat")
 adb("shell", "input", "keyevent", *(["67"] * len("introuvable")))
-tap(view()["Une mélodie au piano"])
-assert "Exporter la création" in view()
+tap(wait_visible("Une mélodie au piano")["Une mélodie au piano"])
+wait_visible("Exporter la création","Une mélodie au piano")
 print("PASS : recherche, nouvelle discussion et reprise de la création")
 
 
@@ -198,13 +239,14 @@ def generate_reply(question):
     raise AssertionError(f"Demande sans réponse : {question} : {view()}")
 
 
+reset_frames()
 for category, question in [("Texte", "Reply with OK"), ("Code", "Print 42 in Python")]:
     open_workshop(category)
     generate_reply(question)
     tap(view()["Historique"])
-    nodes = expect_workshop(category)
-    tap(nodes[question])
-    assert question in view()
+    expect_workshop(category)
+    tap(wait_visible(question)[question])
+    wait_visible(question)
     print("PASS : envoi et reprise", category, flush=True)
 
 stream_log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
@@ -216,8 +258,8 @@ for line in stream_log.splitlines():
         print(line)
 # Report the emulator's real frame and memory observations, without
 # pretending they establish 120 Hz on physical hardware.
-print(adb("shell","dumpsys","gfxinfo",PACKAGE).split("View hierarchy:")[0][-12000:])
-print(adb("shell","dumpsys","meminfo",PACKAGE)[-10000:])
+record_phase("02-generation-texte-code")
+(METRICS/"native-timings.txt").write_text(stream_log,encoding="utf-8")
 
 enter_prompt("Brouillon mobile")
 # A background process kill retains the task, like Android reclaiming memory.
@@ -228,15 +270,76 @@ pid = subprocess.run(["adb", "shell", "pidof", PACKAGE], capture_output=True, te
 assert pid.returncode == 1 and not pid.stdout.strip(), pid
 adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{PACKAGE}/.MainActivity")
-restored = view()
-assert "Brouillon mobile" in restored and "Print 42 in Python" in restored, restored
+restored=wait_visible("Brouillon mobile","Print 42 in Python")
 print("PASS : discussion et brouillon restaurés après arrêt du processus")
 
 tap(view()["Historique"])
-item = view()["Print 42 in Python"]
+item=wait_visible("Print 42 in Python")["Print 42 in Python"]
 left, top, right, bottom = map(int, re.findall(r"\d+", item["bounds"]))
 x, y = str((left + right) // 2), str((top + bottom) // 2)
 adb("shell", "input", "swipe", x, y, x, y, "800")
 confirm_dialog("Supprimer")
-assert "Aucune discussion dans cet atelier" in view()
+wait_visible("Aucune discussion dans cet atelier")
 print("PASS : suppression de la discussion de test")
+
+# Dedicated synthetic legacy history test. This test runs ONLY on the
+# fresh CI emulator, after the real end-to-end generation tests.
+import sqlite3
+import tempfile
+assert adb("shell","getprop","ro.kernel.qemu").strip()=="1" or adb("shell","getprop","ro.boot.qemu").strip()=="1", "Fixture must never run on a physical device"
+adb("shell","am","force-stop",PACKAGE)
+assert "Success" in adb("shell","pm","clear",PACKAGE), "Emulator test reset failed"
+with tempfile.TemporaryDirectory() as tmp:
+    dbpath=Path(tmp)/"legacy.db"
+    with sqlite3.connect(dbpath) as db:
+        db.execute("PRAGMA user_version=1")
+        db.execute("CREATE TABLE turns (id INTEGER PRIMARY KEY, category TEXT, thread TEXT, prompt TEXT, answer TEXT)")
+        db.executemany("INSERT INTO turns(category,thread,prompt,answer) VALUES(?,?,?,?)",[
+            ("Texte","ci-long-history",f"Message {i:03d}",f"Réponse {i:03d}") for i in range(1,54)
+        ])
+    db.close()
+    private("mkdir","-p","databases")
+    # Transfer directly to the debug app's private directory, avoiding
+    # SELinux access to /data/local/tmp from the app's run-as context.
+    subprocess.run(["adb","shell","-T",f"run-as {PACKAGE} sh -c 'cat > databases/discussions.db'"],
+                   input=dbpath.read_bytes(),check=True,timeout=35)
+    assert "discussions.db" in private("ls","databases")
+
+adb("logcat","-c")
+launch=adb("shell","am","start","-W","-n",f"{PACKAGE}/.MainActivity")
+assert "Status: ok" in launch,launch
+wait_visible("Claude","Historique")
+reset_frames()
+tap(view()["Historique"])
+tap(wait_visible("Message 001")["Message 001"])
+wait_visible("Message 053")
+log=adb("logcat","-d","-s","ClaudeUI:D")
+assert "history page size=24 older=true" in log, log
+
+def scroll_to_previous():
+    for _ in range(14):
+        nodes=view()
+        if "Afficher les messages précédents" in nodes:
+            return nodes["Afficher les messages précédents"]
+        adb("shell","input","swipe","540","400","540","1800","400")
+        time.sleep(0.15)
+    raise AssertionError("Previous messages control not found after scrolling")
+
+tap(scroll_to_previous())
+for _ in range(20):
+    log=adb("logcat","-d","-s","ClaudeUI:D")
+    if log.count("history page size=24 older=true")>=2:
+        break
+    time.sleep(0.25)
+else:
+    raise AssertionError("Second history page not loaded")
+tap(scroll_to_previous())
+for _ in range(20):
+    log=adb("logcat","-d","-s","ClaudeUI:D")
+    if "history page size=5 older=false" in log:
+        break
+    time.sleep(0.25)
+else:
+    raise AssertionError("Final legacy history page not loaded")
+record_phase("03-historique-53-messages")
+print("PASS : migration SQLite v1, pagination 24+24+5 et accès aux anciens messages",flush=True)
