@@ -26,6 +26,7 @@ final class LocalWebServer implements AutoCloseable {
     private final ExecutorService executor;
     private final String token,host;
     private volatile boolean closed;
+    private volatile Socket activeSocket;
     LocalWebServer(Context c,Bridge bridge)throws IOException{
         context=c.getApplicationContext();this.bridge=bridge;
         byte[] secret=new byte[32];new SecureRandom().nextBytes(secret);
@@ -43,6 +44,8 @@ final class LocalWebServer implements AutoCloseable {
     private void serve(){
         while(!closed){
             try(Socket socket=server.accept()){
+                activeSocket=socket;
+                if(closed)return;
                 socket.setSoTimeout(3500);
                 serveClient(socket);
             }catch(IOException e){if(closed)return;}
@@ -149,6 +152,7 @@ final class LocalWebServer implements AutoCloseable {
     }
     @Override public void close(){
         closed=true;try{server.close();}catch(IOException ignored){}
+        Socket current=activeSocket;if(current!=null)try{current.close();}catch(IOException ignored){}
         executor.shutdownNow();
     }
 }
