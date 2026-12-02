@@ -44,7 +44,6 @@ public final class MainActivity extends Activity {
     private LinearLayout messages;
     private TextView brand, conversationTitle, welcomeTitle, welcomeDetail;
     private LinearLayout emptyState;
-    private Button suggestionOne, suggestionTwo;
     private android.app.Dialog drawer;
     private String workshop="Texte";
     private final java.util.Map<String,Button> tabs=new java.util.LinkedHashMap<>();
@@ -115,7 +114,7 @@ public final class MainActivity extends Activity {
         TextView question=label(text,16);
         question.setTextIsSelectable(true);
         question.setPadding(dp(16),dp(10),dp(16),dp(10));
-        question.setBackground(glassGradient(18,0xff49405d,0xff403650));
+        question.setBackground(MobileChrome.round(this,24,MobileChrome.SELECTED));
         LinearLayout.LayoutParams bubble=new LinearLayout.LayoutParams(-2,-2);
         bubble.gravity=android.view.Gravity.END;
         bubble.setMargins(dp(34),dp(12),0,dp(6));
@@ -197,30 +196,37 @@ public final class MainActivity extends Activity {
         if (busy) return;
         drawer = new android.app.Dialog(this);
         LinearLayout panel = column();
-        panel.setBackgroundColor(0xff211e29);
-        panel.setPadding(dp(14), dp(16), dp(14), dp(12));
+        GradientDrawable drawerSurface=MobileChrome.round(this,24,MobileChrome.SURFACE);
+        drawerSurface.setCornerRadii(new float[]{0,0,dp(24),dp(24),dp(24),dp(24),0,0});
+        panel.setBackground(drawerSurface);
+        panel.setPadding(dp(16),dp(20),dp(16),dp(16));
         panel.setFocusableInTouchMode(true);
-        TextView drawerTitle = label("Conversations", 22);
+        TextView drawerTitle = label("Conversations", 27);
         drawerTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         panel.addView(drawerTitle);
-        TextView drawerHint = label("Claude · Historique local", 12);
-        drawerHint.setTextColor(0xffbcb3ce);
-        panel.addView(drawerHint);
-        panel.addView(createWorkshopBar());
-        select(workshop);
         EditText search = new EditText(this);
         search.setSingleLine();
         search.setHint("Rechercher une discussion");
         search.setTextSize(15);
         search.setTextColor(Color.WHITE);
-        search.setHintTextColor(0xffc5bdce);
+        search.setHintTextColor(MobileChrome.MUTED);
         search.setMinHeight(dp(48));
         search.setPadding(dp(14),dp(8),dp(14),dp(8));
-        search.setBackground(glassGradient(18, 0xff302a3d, 0xff292633));
+        search.setBackground(MobileChrome.round(this,26,MobileChrome.CONTAINER));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1,-2);
         searchParams.setMargins(0,dp(10),0,dp(8));
         panel.addView(search, searchParams);
-        panel.addView(button("Nouvelle discussion", v -> { newConversation(); drawer.dismiss(); }));
+        Button freshChat=button("Nouvelle discussion",v->{newConversation();drawer.dismiss();});
+        MobileChrome.configure(freshChat,MobileChrome.PRIMARY,MobileChrome.ON_PRIMARY,26);
+        panel.addView(freshChat,new LinearLayout.LayoutParams(-1,dp(50)));
+        TextView spaces=MobileChrome.caption(this,"Ateliers",12);
+        spaces.setPadding(dp(4),dp(14),0,dp(5));
+        panel.addView(spaces);
+        panel.addView(createWorkshopBar());
+        select(workshop);
+        TextView historyLabel=MobileChrome.caption(this,"Historique",12);
+        historyLabel.setPadding(dp(4),dp(10),0,dp(6));
+        panel.addView(historyLabel);
         FrameLayout results=new FrameLayout(this);
         ListView list=new ListView(this);
         list.setDivider(null);
@@ -241,6 +247,7 @@ public final class MainActivity extends Activity {
             public View getView(int position,View convertView,android.view.ViewGroup parent){
                 String[] row=filtered.get(position);
                 Button item=convertView instanceof Button?(Button)convertView:button("",v->{});
+                MobileChrome.configure(item,row[0].equals(thread)?MobileChrome.SELECTED:Color.TRANSPARENT,MobileChrome.TEXT,24);
                 item.setText(row[1]);
                 item.setSingleLine();
                 item.setMinHeight(dp(48));
@@ -284,8 +291,10 @@ public final class MainActivity extends Activity {
             public void afterTextChanged(android.text.Editable e){}
         });
         filter.run();
-        Button modelSettings = button("Bibliothèque et modèles", v -> { drawer.dismiss(); showModelMenu(); });
-        panel.addView(modelSettings);
+        Button settings=button("Paramètres",v->{drawer.dismiss();showSettingsPage();});
+        MobileChrome.configure(settings,MobileChrome.CONTAINER,MobileChrome.TEXT,24);
+        settings.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+        panel.addView(settings,new LinearLayout.LayoutParams(-1,dp(50)));
         drawer.setOnDismissListener(d -> { if (drawer == d) { tabs.clear(); drawer = null; } });
         drawer.setContentView(panel);
         android.view.Window window = drawer.getWindow();
@@ -295,34 +304,36 @@ public final class MainActivity extends Activity {
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         drawer.show();
-        window.setLayout(Math.min(dp(380), getResources().getDisplayMetrics().widthPixels - dp(16)), -1);
+        window.setLayout(Math.min(dp(380),getResources().getDisplayMetrics().widthPixels-dp(40)),-1);
     }
     private static native byte[] generateNative(String path, byte[] input, int maxTokens, int threads, String grammar, String cacheKey, boolean keepModel, ResponseBuffer listener);
     private static native void releaseNativeCache();
     private static native void resetStop();
     private static native void stopNative();
     private int dp(int x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
-    private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(Color.WHITE);t.setPadding(0,dp(8),0,dp(8));return t;}
-    private Button button(String s,View.OnClickListener listener){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setPadding(dp(8),0,dp(8),0);b.setMinWidth(0);b.setMinimumWidth(0);b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30ffffff),glassGradient(22,0xff373240,0xff302c38),null));b.setOnClickListener(listener);return b;}
+    private TextView label(String text,int size){
+        TextView t=new TextView(this);t.setText(text);t.setTextSize(size);
+        t.setTextColor(MobileChrome.TEXT);t.setPadding(0,dp(8),0,dp(8));return t;
+    }
+    private Button button(String text,View.OnClickListener listener){return MobileChrome.textButton(this,text,listener);}
     @Override public void onCreate(Bundle savedState){super.onCreate(savedState);
         try{System.loadLibrary("ialocale");nativeReady=true;}catch(LinkageError e){nativeReady=false;}
         conversations=new Conversations(this);String previous=getPreferences(0).getString("model","");if(!previous.isEmpty()){File f=new File(getFilesDir(),"models/"+new File(previous).getName());if(f.isFile()) model=f;}
         LinearLayout screen = column();
-        getWindow().setStatusBarColor(0xff11121a);
-        getWindow().setNavigationBarColor(0xff11121a);
-        screen.setBackgroundColor(0xff11121a);
-        screen.setPadding(dp(12), dp(6), dp(12), dp(8));
+        getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
+        getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
+        screen.setBackgroundColor(MobileChrome.BACKGROUND);
+        screen.setPadding(dp(12),dp(8),dp(12),dp(8));
         screen.setFitsSystemWindows(true);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout header = new LinearLayout(this);
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        Button historyButton = button("☰", v -> history());
-        historyButton.setContentDescription("Historique");
+        Button historyButton=MobileChrome.icon(this,"menu","Historique",false,v->history());
         header.addView(historyButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        brand = label(getString(R.string.app_name), 20);
+        brand = label(getString(R.string.app_name), 16);
         brand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         Drawable emblem = getDrawable(R.drawable.studio_icon);
-        emblem.setBounds(0, 0, dp(28), dp(28));
+        emblem.setBounds(0,0,dp(24),dp(24));
         brand.setCompoundDrawablesRelative(emblem, null, null, null);
         brand.setSingleLine(true);
         brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -333,26 +344,27 @@ public final class MainActivity extends Activity {
         brand.setPadding(0,dp(2),0,0);
         identity.addView(brand, new LinearLayout.LayoutParams(-2,-2));
         conversationTitle = label("Texte",12);
-        conversationTitle.setTextColor(0xffc3bbd1);
+        conversationTitle.setTextColor(MobileChrome.MUTED);
         conversationTitle.setPadding(dp(6),0,dp(6),dp(3));
         conversationTitle.setSingleLine(true);
         conversationTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         conversationTitle.setGravity(android.view.Gravity.CENTER);
         identity.addView(conversationTitle,new LinearLayout.LayoutParams(-1,-2));
         header.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
-        Button fresh = button("✎", v -> {
+        Button fresh=MobileChrome.icon(this,"plus","Nouvelle discussion",false,v->{
             if (busy) return;
             newConversation();
         });
         fresh.setContentDescription("Nouvelle discussion");
         header.addView(fresh, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        screen.addView(header);
-        header.setBackground(glassGradient(24, 0xff302b3b, 0xff24212d));
+        screen.addView(header,new LinearLayout.LayoutParams(-1,dp(56)));
+        header.setPadding(dp(4),0,dp(4),0);
+        header.setBackground(MobileChrome.round(this,30,MobileChrome.SURFACE));
         modelLabel = label("", 14);
         modelLabel.setGravity(android.view.Gravity.CENTER);
         modelLabel.setMinHeight(dp(48));
-        modelLabel.setTextColor(0xffe0d6fa);
-        modelLabel.setBackground(glassGradient(18, 0xff3d3451, 0xff30283f));
+        modelLabel.setTextColor(MobileChrome.PRIMARY);
+        modelLabel.setBackground(MobileChrome.ripple(this,MobileChrome.CONTAINER_HIGH,24));
         modelLabel.setPadding(dp(10),0,dp(10),0);
         modelLabel.setOnClickListener(v -> showModelMenu());
         modelLabel.setFocusable(true);
@@ -362,17 +374,22 @@ public final class MainActivity extends Activity {
         chatScroll=scroll;
         scroll.setFillViewport(true);
         LinearLayout root = column();
-        root.setPadding(dp(12), dp(4), dp(12), dp(8));
+        root.setPadding(dp(6),dp(12),dp(6),dp(12));
         scroll.addView(root);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         connection = label("", 11);
-        connection.setTextColor(0xffc0b9cc);
-        connection.setPadding(0,dp(5),0,dp(3));
-        root.addView(connection);
+        connection.setTextColor(MobileChrome.MUTED);
+        connection.setPadding(0,dp(3),0,0);
+        connection.setGravity(android.view.Gravity.CENTER);
         state = label("", 13);
-        state.setTextColor(0xffd0c3f1);
-        state.setPadding(0,dp(3),0,dp(3));
-        root.addView(state);
+        state.setTextColor(MobileChrome.PRIMARY);
+        state.setPadding(dp(8),dp(4),dp(8),dp(4));
+        state.setVisibility(View.GONE);
+        state.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence t,int a,int c,int f){}
+            public void onTextChanged(CharSequence t,int a,int b,int c){state.setVisibility(t.length()==0?View.GONE:View.VISIBLE);}
+            public void afterTextChanged(android.text.Editable e){}
+        });
         root.addView(createWelcome(), new LinearLayout.LayoutParams(-1, 0, 1));
         output = label("", 17);
         output.setLineSpacing(dp(3), 1);
@@ -382,7 +399,7 @@ public final class MainActivity extends Activity {
         root.addView(output);
         pick=button("Importer un modèle GGUF",v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         download = button("Bibliothèque Hugging Face", v -> showCatalog());
-        Button attachment = button("＋", v -> {
+        Button attachment=MobileChrome.icon(this,"attach","Joindre un document, une image ou un audio",false,v->{
             if (busy) return;
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.setType("*/*");
@@ -399,33 +416,33 @@ public final class MainActivity extends Activity {
             }else{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");startActivityForResult(i,42);}
         });
         LinearLayout composer = column();
-        composer.setPadding(dp(12), dp(8), dp(12), dp(8));
-        composer.setBackground(glassGradient(26, 0xff363046, 0xff272432));
+        composer.setPadding(dp(10),dp(6),dp(10),dp(8));
+        composer.setBackground(MobileChrome.round(this,28,MobileChrome.SURFACE));
         prompt = new EditText(this);
         prompt.setBackgroundColor(Color.TRANSPARENT);
         prompt.setTextColor(Color.WHITE);
-        prompt.setHintTextColor(0xffc5bdce);
+        prompt.setHintTextColor(MobileChrome.MUTED);
         prompt.setMinLines(1);
-        prompt.setMaxLines(5);
+        prompt.setMaxLines(6);
         prompt.setTextSize(16);
-        prompt.setPadding(dp(4),dp(10),dp(4),dp(10));
+        prompt.setPadding(dp(12),dp(12),dp(12),dp(12));
         prompt.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6000)});
         prompt.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        composer.addView(prompt);
-        LinearLayout actions = new LinearLayout(this);
+        prompt.setMinHeight(dp(52));
+        composer.addView(prompt,new LinearLayout.LayoutParams(-1,-2));
+        composer.addView(state,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout actions=new LinearLayout(this);
+        actions.setGravity(android.view.Gravity.CENTER_VERTICAL);
         actions.addView(attachment, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams modelParams = new LinearLayout.LayoutParams(0, dp(48), 1);
         modelParams.setMargins(dp(6),0,dp(6),0);
         actions.addView(modelLabel, modelParams);
-        run = button("↑", v -> start(false));
-        run.setContentDescription("Générer localement");
-        run.setTextSize(24);
-        run.setTextColor(0xff21172e);
-        run.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),glassGradient(24,0xffd6c6ff,0xffb3a0eb),null));
+        run=MobileChrome.icon(this,"send","Générer localement",true,v->start(false));
         actions.addView(run, new LinearLayout.LayoutParams(dp(48), dp(48)));
         stop = button("Arrêter", v -> {cancelled.set(true);if(nativeReady)stopNative();state.setText("Arrêt demandé…");});
         actions.addView(stop);
         composer.addView(actions);
+        composer.addView(connection,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1,-2);
         composerParams.setMargins(0,dp(6),0,0);
         screen.addView(composer, composerParams);
@@ -471,16 +488,23 @@ public final class MainActivity extends Activity {
         return layout;
     }
 
-    private void showCatalog() {
-        ModelCatalog[] entries = ModelCatalog.MODELS;
-        String[] labels = new String[entries.length];
-        for (int i = 0; i < entries.length; i++) labels[i] = entries[i].usage + "\n" + entries[i].label();
-        new android.app.AlertDialog.Builder(this).setTitle("Bibliothèque Hugging Face")
-            .setNeutralButton("Rechercher", (dialog, which) -> searchCatalog())
-            .setItems(labels, (dialog, index) -> {
-                ModelCatalog entry = entries[index];
-                confirmModel(entry);
-            }).setNegativeButton("Fermer", null).show();
+    private void showCatalog(){
+        if(busy)return;
+        LinearLayout list=column();
+        android.app.Dialog dialog=page("Bibliothèque Hugging Face",false,list);
+        Button search=button("Rechercher",v->{dialog.dismiss();searchCatalog();});
+        MobileChrome.configure(search,MobileChrome.PRIMARY,MobileChrome.ON_PRIMARY,26);
+        list.addView(search,new LinearLayout.LayoutParams(-1,dp(50)));
+        section(list,"Modèles pour commencer");
+        for(ModelCatalog entry:ModelCatalog.MODELS){
+            option(list,entry.name,entry.usage+" · "+(entry.bytes>>20)+" Mio",()->{dialog.dismiss();confirmModel(entry);});
+        }
+        TextView info=MobileChrome.caption(this,"Internet est nécessaire pour télécharger un modèle. Après installation, les calculs restent sur le téléphone.",13);
+        info.setPadding(dp(6),dp(10),dp(6),dp(10));list.addView(info);
+        dialog.show();
+        dialog.getWindow().setLayout(-1,-1);
+        dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
+        dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
     }
 
     private void confirmModel(ModelCatalog entry) {
@@ -568,104 +592,141 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void showModelMenu() {
-        if (busy) return;
-        String[] items = {"Importer un modèle GGUF", "Gérer les modèles", "Bibliothèque Hugging Face",
-                          "Modèle de transcription Vosk", "Tester hors ligne"};
-        new android.app.AlertDialog.Builder(this).setTitle("Modèles locaux").setItems(items, (dialog, index) -> {
-            switch (index) {
-                case 0: pick.performClick(); break;
-                case 1: models(); break;
-                case 2: download.performClick(); break;
-                case 3: speechAction.performClick(); break;
-                case 4:
-                    if (model == null) state.setText("Importez un modèle GGUF pour le test.");
-                    else start(true);
-                    break;
-            }
-        }).setNegativeButton("Fermer", null).show();
+    private void option(LinearLayout list,String title,String description,Runnable action){
+        LinearLayout card=column();
+        card.setBackground(MobileChrome.round(this,20,MobileChrome.CONTAINER));
+        Button entry=button(title,v->action.run());
+        MobileChrome.configure(entry,Color.TRANSPARENT,MobileChrome.TEXT,20);
+        entry.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+        entry.setPadding(dp(16),0,dp(12),0);
+        card.addView(entry,new LinearLayout.LayoutParams(-1,dp(48)));
+        if(!description.isEmpty()){
+            TextView detail=MobileChrome.caption(this,description,12);
+            detail.setPadding(dp(16),0,dp(16),dp(10));
+            card.addView(detail,new LinearLayout.LayoutParams(-1,-2));
+            detail.setOnClickListener(v->action.run());
+        }
+        LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(-1,-2);
+        row.setMargins(0,0,0,dp(6));
+        list.addView(card,row);
     }
 
-    private LinearLayout createWelcome() {
-        emptyState = column();
+    private void section(LinearLayout list,String text){
+        TextView heading=MobileChrome.caption(this,text,12);
+        heading.setTextColor(MobileChrome.PRIMARY);
+        heading.setPadding(dp(6),dp(14),0,dp(8));
+        list.addView(heading);
+    }
+
+    private android.app.Dialog page(String title,boolean bottom,LinearLayout content){
+        android.app.Dialog dialog=new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout shell=column();
+        shell.setPadding(dp(16),dp(14),dp(16),dp(14));
+        shell.setBackground(MobileChrome.round(this,bottom?28:0,bottom?MobileChrome.SURFACE:MobileChrome.BACKGROUND));
+        if(bottom){
+            View handle=new View(this);
+            handle.setBackground(MobileChrome.round(this,3,MobileChrome.MUTED));
+            LinearLayout.LayoutParams handleParams=new LinearLayout.LayoutParams(dp(32),dp(4));
+            handleParams.gravity=android.view.Gravity.CENTER_HORIZONTAL;
+            handleParams.setMargins(0,0,0,dp(12));
+            shell.addView(handle,handleParams);
+        }else shell.addView(MobileChrome.icon(this,"back","Retour",false,v->dialog.dismiss()),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        TextView heading=label(title,bottom?22:30);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        heading.setPadding(dp(4),dp(4),0,dp(16));
+        shell.addView(heading);
+        ScrollView scroll=new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(content);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        dialog.setContentView(shell);
+        android.view.Window w=dialog.getWindow();
+        w.setBackgroundDrawableResource(android.R.color.transparent);
+        w.setGravity(bottom?android.view.Gravity.BOTTOM:android.view.Gravity.FILL);
+        w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        return dialog;
+    }
+
+    private void showModelMenu(){
+        if(busy)return;
+        LinearLayout list=column();
+        android.app.Dialog dialog=page("Modèles locaux",true,list);
+        TextView selected=MobileChrome.caption(this,model==null?"Aucun modèle sélectionné":display(model),13);
+        selected.setPadding(dp(6),0,dp(6),dp(10));
+        list.addView(selected);
+        option(list,"Importer un modèle GGUF","",()->{dialog.dismiss();pick.performClick();});
+        option(list,"Gérer les modèles","",()->{dialog.dismiss();models();});
+        option(list,"Bibliothèque Hugging Face","",()->{dialog.dismiss();download.performClick();});
+        option(list,"Modèle de transcription Vosk","",()->{dialog.dismiss();speechAction.performClick();});
+        option(list,"Tester hors ligne","",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
+        dialog.show();
+        dialog.getWindow().setLayout(-1,Math.min(dp(450),getResources().getDisplayMetrics().heightPixels-dp(56)));
+    }
+
+    private void showSettingsPage(){
+        if(busy)return;
+        LinearLayout list=column();
+        android.app.Dialog dialog=page("Paramètres",false,list);
+        section(list,"Modèles et stockage");
+        option(list,"Modèles installés",model==null?"Aucun modèle sélectionné":display(model),()->{dialog.dismiss();models();});
+        option(list,"Bibliothèque Hugging Face","Rechercher et télécharger des GGUF",()->{dialog.dismiss();showCatalog();});
+        option(list,"Importer un modèle GGUF","Depuis le stockage du téléphone",()->{dialog.dismiss();pick.performClick();});
+        section(list,"Calcul local");
+        option(list,"Tester hors ligne","Vérifier le moteur sur une demande locale",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
+        option(list,"Libérer le modèle de la mémoire","Ne supprime ni modèle ni conversation",()->{dialog.dismiss();releaseModelSoon();state.setText("Libération du cache demandée.");});
+        option(list,"Modèle de transcription Vosk","Transcription locale de fichiers audio",()->{dialog.dismiss();speechAction.performClick();});
+        section(list,"Confidentialité");
+        TextView local=MobileChrome.caption(this,"Discussions et créations sur cet appareil. Aucun compte requis. "+(getFilesDir().getUsableSpace()/1048576)+" Mio libres.",13);
+        local.setPadding(dp(8),dp(8),dp(8),dp(12));list.addView(local);
+        dialog.show();
+        dialog.getWindow().setLayout(-1,-1);
+        dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
+        dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
+    }
+
+    private LinearLayout createWelcome(){
+        emptyState=column();
         emptyState.setGravity(android.view.Gravity.CENTER);
-        emptyState.setPadding(dp(6),dp(12),dp(6),dp(12));
-        ImageView emblem = new ImageView(this);
+        emptyState.setPadding(dp(8),dp(20),dp(8),dp(20));
+        ImageView emblem=new ImageView(this);
         emblem.setImageResource(R.drawable.studio_icon);
         emblem.setContentDescription("Logo Claude");
-        emptyState.addView(emblem,new LinearLayout.LayoutParams(dp(54),dp(54)));
-        welcomeTitle=label("",22);
+        emptyState.addView(emblem,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        welcomeTitle=label("",23);
         welcomeTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         welcomeTitle.setGravity(android.view.Gravity.CENTER);
+        welcomeTitle.setPadding(0,dp(16),0,dp(4));
         emptyState.addView(welcomeTitle,new LinearLayout.LayoutParams(-1,-2));
-        welcomeDetail=label("",13);
-        welcomeDetail.setTextColor(0xffc2b9d1);
+        welcomeDetail=MobileChrome.caption(this,"",13);
         welcomeDetail.setGravity(android.view.Gravity.CENTER);
+        welcomeDetail.setPadding(dp(12),0,dp(12),0);
         emptyState.addView(welcomeDetail,new LinearLayout.LayoutParams(-1,-2));
-        suggestionOne=button("",v->useSuggestion(suggestionOne));
-        suggestionTwo=button("",v->useSuggestion(suggestionTwo));
-        for(Button chip : new Button[]{suggestionOne,suggestionTwo}){
-            chip.setTextSize(14);
-            chip.setMinHeight(dp(48));
-            chip.setMinimumHeight(dp(48));
-            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
-            params.setMargins(dp(8),dp(4),dp(8),0);
-            emptyState.addView(chip,params);
-        }
         return emptyState;
     }
 
-    private void useSuggestion(Button chip){
-        if(busy)return;
-        if(prompt.getText().toString().trim().isEmpty()){
-            prompt.setText((String)chip.getTag());
-            prompt.setSelection(prompt.length());
-        }
-        prompt.requestFocus();
-    }
-
     private void updateWelcome(){
-        if(emptyState==null || output==null)return;
+        if(emptyState==null||output==null)return;
         boolean visible=thread==null&&!busy&&output.length()==0;
         emptyState.setVisibility(visible?View.VISIBLE:View.GONE);
         if(!visible)return;
-        String heading, first, second, q1, q2;
+        String heading;
         switch(workshop){
-            case "Code":
-                heading="Qu'allons-nous coder ?";
-                first="Écrire une fonction"; q1="Écris une fonction Python qui ";
-                second="Expliquer du code"; q2="Explique ce code : ";
-                break;
-            case "Image":
-                heading="Imagine ton illustration";
-                first="Paysage illustré"; q1="Une illustration vectorielle d'un paysage de montagne au coucher du soleil";
-                second="Motif abstrait"; q2="Un motif vectoriel abstrait violet et bleu";
-                break;
-            case "Vidéo":
-                heading="Crée une scène animée";
-                first="Scène naturelle"; q1="Une animation de trois secondes : soleil sur la mer";
-                second="Animation abstraite"; q2="Des formes colorées en mouvement pendant trois secondes";
-                break;
-            case "Musique":
-                heading="Compose une mélodie";
-                first="Mélodie au piano"; q1="Une mélodie douce au piano";
-                second="Motif rythmique"; q2="Une mélodie instrumentale rythmée";
-                break;
-            default:
-                heading="Comment puis-je t’aider ?";
-                first="Expliquer une notion"; q1="Explique-moi simplement ";
-                second="Résumer un texte"; q2="Résume ce texte : ";
+            case "Code": heading="Qu'allons-nous coder ?";break;
+            case "Image": heading="Imagine ton illustration";break;
+            case "Vidéo": heading="Crée une scène animée";break;
+            case "Musique": heading="Compose une mélodie";break;
+            default: heading="Comment puis-je t’aider ?";
         }
         welcomeTitle.setText(heading);
-        welcomeDetail.setText(model==null?"Choisis un modèle pour commencer":"Atelier "+workshop+" · modèle local");
-        suggestionOne.setText(first);suggestionOne.setTag(q1);
-        suggestionTwo.setText(second);suggestionTwo.setTag(q2);
+        welcomeDetail.setText(model==null?"Choisis un modèle dans la barre du bas":"");
     }
 
     private LinearLayout createWorkshopBar() {
         LinearLayout container=column();
         container.setPadding(dp(4),dp(4),dp(4),dp(4));
-        container.setBackground(glassGradient(22,0xff453c58,0xff2e273e));
+        container.setBackgroundColor(Color.TRANSPARENT);
         String[] names={"Texte","Code","Image","Vidéo","Musique"};
         for(int start=0;start<names.length;start+=3){
             LinearLayout bar=new LinearLayout(this);
@@ -673,7 +734,7 @@ public final class MainActivity extends Activity {
             container.addView(bar,new LinearLayout.LayoutParams(-1,-2));
             for(int i=start;i<Math.min(start+3,names.length);i++){
                 String title=names[i];
-                Button tab=workshopButton(title,0xff60527f,0xff3c324e);
+                Button tab=workshopButton(title,MobileChrome.SELECTED,MobileChrome.SELECTED);
                 tab.setTextSize(13);tab.setSingleLine(true);
                 tab.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 tab.setPadding(dp(4),dp(6),dp(4),dp(6));
@@ -692,11 +753,11 @@ public final class MainActivity extends Activity {
         tab.setPadding(dp(8), dp(7), dp(8), dp(7));
         tab.setTextColor(new ColorStateList(
                 new int[][]{{-android.R.attr.state_enabled}, {android.R.attr.state_selected}, {}},
-                new int[]{0xffa49bb4, Color.WHITE, 0xffe4ddef}));
+                new int[]{0xff858997, MobileChrome.PRIMARY, MobileChrome.TEXT}));
         tab.setBackgroundTintList(null);
         tab.setStateListAnimator(null);
         StateListDrawable surface = new StateListDrawable();
-        surface.addState(new int[]{android.R.attr.state_selected}, glassGradient(18, highlight, base));
+        surface.addState(new int[]{android.R.attr.state_selected},MobileChrome.round(this,24,highlight));
         surface.addState(new int[]{}, glassGradient(18, Color.TRANSPARENT, Color.TRANSPARENT));
         Drawable mask = glassGradient(18, Color.WHITE, Color.WHITE);
         tab.setBackground(new RippleDrawable(ColorStateList.valueOf(0x36ffffff), surface, mask));
