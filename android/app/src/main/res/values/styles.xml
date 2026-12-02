@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Consistent tonal surfaces for native controls and dialogs, API 26+. -->
+    <style name="ClaudeTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#C7B9F4</item>
+        <item name="android:colorControlActivated">#C7B9F4</item>
+        <item name="android:colorControlHighlight">#33C7B9F4</item>
+        <item name="android:colorBackground">#121417</item>
+        <item name="android:windowBackground">#121417</item>
+        <item name="android:textColorPrimary">#E6E5EC</item>
+        <item name="android:textColorSecondary">#AEB2C0</item>
+        <item name="android:statusBarColor">#121417</item>
+        <item name="android:navigationBarColor">#121417</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:alertDialogTheme">@style/ClaudeDialog</item>
+    </style>
+    <style name="ClaudeDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#C7B9F4</item>
+        <item name="android:colorControlActivated">#C7B9F4</item>
+        <item name="android:colorBackground">#22262E</item>
+        <item name="android:windowBackground">@drawable/claude_dialog_surface</item>
+        <item name="android:textColorPrimary">#E6E5EC</item>
+        <item name="android:textColorSecondary">#AEB2C0</item>
+    </style>
+</resources>

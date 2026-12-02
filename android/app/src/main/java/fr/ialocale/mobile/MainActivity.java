@@ -49,6 +49,16 @@ public final class MainActivity extends Activity {
         if(streamAccepting&&foreground&&streamScheduled.compareAndSet(false,true))
             ui.post(streamTick);
     }
+    // Metadata requests are independent of inference. Only an explicit
+    // download/installation reserves the normal operation worker.
+    private final ExecutorService updateChecks=Executors.newSingleThreadExecutor();
+    private UpdateBanner updateBanner;
+    private ReleaseUpdate.Offer availableUpdate;
+    private String stagedUpdateVersion="",updatePhase="",updateError="",activeUpdateVersion="";
+    private String installedVersion="";
+    private int updatePercent;
+    private boolean checkingUpdate,manualUpdateCheck,stagedRead;
+    private long lastAutomaticCheck=-1;
     private boolean nativeReady=false,busy=false, code=false;
     private TextView state, modelLabel, output, connection;
     private EditText prompt;
@@ -127,22 +137,59 @@ public final class MainActivity extends Activity {
     private String display(File f){return getPreferences(0).getString("name-"+f.getName(),f.getName());}
     private void models(){
         if(busy)return;
+        LinearLayout list=column();android.app.Dialog dialog=page("Modèles installés",false,list,this::showModelSettings);
         File[] files=new File(getFilesDir(),"models").listFiles((d,n)->n.endsWith(".gguf"));
-        if(files==null||files.length==0){state.setText("Aucun modèle installé.");return;}
-        String[] names=new String[files.length];
-        for(int i=0;i<files.length;i++)names[i]=display(files[i])+" · "+files[i].length()/1048576+" Mio";
-        new android.app.AlertDialog.Builder(this).setTitle("Modèles · "+getFilesDir().getUsableSpace()/1048576+" Mio libres")
-            .setItems(names,(dialog,index)->{
-                File f=files[index];
-                new android.app.AlertDialog.Builder(this).setTitle(names[index])
-                .setPositiveButton("Utiliser",(a,b)->{if(!f.equals(model))releaseModelSoon();model=f;getPreferences(0).edit().putString("model",f.getName()).apply();refresh();})
-                .setNegativeButton("Supprimer définitivement",(a,b)->{
-                    releaseModelSoon();
-                    if(!f.delete()){state.setText("Suppression impossible.");return;}
-                    if(f.equals(model)){model=null;getPreferences(0).edit().remove("model").apply();}
-                    getPreferences(0).edit().remove("name-"+f.getName()).apply();refresh();
-                }).setNeutralButton("Annuler",null).show();
-            }).show();
+        if(files==null||files.length==0){
+            LinearLayout empty=group(list,"Aucun modèle installé");
+            row(empty,"search","Bibliothèque Hugging Face","Découvrir des modèles",()->{dialog.dismiss();showCatalog();});
+            row(empty,"folder","Importer un modèle GGUF","Choisir un fichier local",()->{dialog.dismiss();pick.performClick();});
+        }else{
+            java.util.Arrays.sort(files,java.util.Comparator.comparing(this::display,String.CASE_INSENSITIVE_ORDER));
+            LinearLayout installed=group(list,"Modèles sur cet appareil");
+            for(File f:files){
+                String info=(f.length()/1048576)+" Mio"+(f.equals(model)?" · Sélectionné":"");
+                row(installed,f.equals(model)?"check":"database",display(f),info,()->{dialog.dismiss();showInstalledModel(f);});
+            }
+        }
+        showFullPage(dialog);
+    }
+
+    private void showInstalledModel(File file){
+        if(busy)return;
+        LinearLayout list=column();android.app.Dialog dialog=page("Modèle local",false,list,this::models);
+        LinearLayout info=group(list,"Modèle");
+        TextView title=label(display(file),19);title.setPadding(dp(16),dp(14),dp(16),dp(4));info.addView(title);
+        TextView size=MobileChrome.caption(this,(file.length()/1048576)+" Mio · GGUF",13);
+        size.setPadding(dp(16),0,dp(16),dp(14));info.addView(size);
+        LinearLayout actions=group(list,"Gestion");
+        row(actions,"check","Utiliser ce modèle","Le sélectionner pour le prochain calcul",()->{
+            dialog.dismiss();
+            if(!file.equals(model))releaseModelSoon();
+            model=file;getPreferences(0).edit().putString("model",file.getName()).apply();
+            refresh();state.setText("Modèle sélectionné.");
+        });
+        row(actions,"folder","Supprimer définitivement","Retirer le fichier du stockage local",()->{
+            new android.app.AlertDialog.Builder(this).setTitle("Supprimer le modèle ?")
+                .setMessage(display(file)+" sera supprimé. Les conversations restent disponibles.")
+                .setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(a,b)->{
+                    dialog.dismiss();busy=true;cancelled.set(false);refresh();stop.setEnabled(false);
+                    state.setText("Suppression du modèle…");
+                    worker.execute(()->{
+                        if(nativeReady)releaseNativeCache();
+                        boolean removed=file.delete();
+                        ui.post(()->{
+                            if(isDestroyed())return;
+                            if(removed){
+                                if(file.equals(model)){model=null;getPreferences(0).edit().remove("model").apply();}
+                                getPreferences(0).edit().remove("name-"+file.getName()).apply();
+                            }
+                            finishJob(removed?"Modèle supprimé.":"Suppression impossible.");
+                            models();
+                        });
+                    });
+                }).show();
+        });
+        showFullPage(dialog);
     }
     private void newConversation() {
         conversationRevision++;
@@ -527,6 +574,11 @@ public final class MainActivity extends Activity {
         screen.addView(header,new LinearLayout.LayoutParams(-1,dp(56)));
         header.setPadding(dp(4),0,dp(4),0);
         header.setBackground(MobileChrome.round(this,30,MobileChrome.SURFACE));
+        installedVersion=ReleaseUpdate.current(this);
+        updateBanner=new UpdateBanner(this,this::bannerAction,this::dismissUpdateBanner);
+        LinearLayout.LayoutParams bannerParams=new LinearLayout.LayoutParams(-1,-2);
+        bannerParams.setMargins(0,dp(8),0,0);
+        screen.addView(updateBanner,bannerParams);
         modelLabel = label("", 14);
         modelLabel.setGravity(android.view.Gravity.CENTER);
         modelLabel.setMinHeight(dp(48));
@@ -777,60 +829,94 @@ public final class MainActivity extends Activity {
     }
 
     private void option(LinearLayout list,String title,String description,Runnable action){
-        LinearLayout card=column();
-        card.setBackground(MobileChrome.round(this,20,MobileChrome.CONTAINER));
-        Button entry=button(title,v->action.run());
-        MobileChrome.configure(entry,Color.TRANSPARENT,MobileChrome.TEXT,20);
-        entry.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
-        entry.setPadding(dp(16),0,dp(12),0);
-        card.addView(entry,new LinearLayout.LayoutParams(-1,dp(48)));
-        if(!description.isEmpty()){
-            TextView detail=MobileChrome.caption(this,description,12);
-            detail.setPadding(dp(16),0,dp(16),dp(10));
-            card.addView(detail,new LinearLayout.LayoutParams(-1,-2));
-            detail.setOnClickListener(v->action.run());
-        }
-        LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(-1,-2);
-        row.setMargins(0,0,0,dp(6));
-        list.addView(card,row);
+        String glyph="database";
+        if(title.contains("Hugging")||title.equals("Rechercher"))glyph="search";
+        else if(title.contains("Importer"))glyph="folder";
+        else if(title.contains("Vosk"))glyph="mic";
+        else if(title.contains("modèle")||title.contains("Modèles"))glyph="database";
+        else if(title.contains("Tester"))glyph="cpu";
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+        params.bottomMargin=dp(6);
+        View row=MobileChrome.row(this,glyph,title,description,action);
+        LinearLayout card=column();card.setBackground(MobileChrome.round(this,20,MobileChrome.CONTAINER));card.setClipToOutline(true);
+        card.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        list.addView(card,params);
     }
 
     private void section(LinearLayout list,String text){
-        TextView heading=MobileChrome.caption(this,text,12);
+        TextView heading=MobileChrome.caption(this,text,13);
         heading.setTextColor(MobileChrome.PRIMARY);
-        heading.setPadding(dp(6),dp(14),0,dp(8));
+        heading.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+        heading.setPadding(dp(6),dp(18),0,dp(9));
         list.addView(heading);
     }
 
+    private LinearLayout group(LinearLayout list,String title){
+        section(list,title);
+        LinearLayout group=column();group.setBackground(MobileChrome.round(this,24,MobileChrome.CONTAINER));
+        group.setClipToOutline(true);
+        list.addView(group,new LinearLayout.LayoutParams(-1,-2));
+        return group;
+    }
+
+    private void row(LinearLayout group,String glyph,String title,String description,Runnable action){
+        if(group.getChildCount()>0){
+            View separator=new View(this);separator.setBackgroundColor(0x20ffffff);
+            LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(1));line.setMarginStart(dp(64));line.setMarginEnd(dp(12));
+            group.addView(separator,line);
+        }
+        group.addView(MobileChrome.row(this,glyph,title,description,action),new LinearLayout.LayoutParams(-1,-2));
+    }
+
     private android.app.Dialog page(String title,boolean bottom,LinearLayout content){
+        return page(title,bottom,content,null);
+    }
+
+    private android.app.Dialog page(String title,boolean bottom,LinearLayout content,Runnable back){
         android.app.Dialog dialog=new android.app.Dialog(this);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout shell=column();
-        shell.setPadding(dp(16),dp(14),dp(16),dp(14));
+        shell.setPadding(dp(16),dp(10),dp(16),dp(14));
         shell.setBackground(MobileChrome.round(this,bottom?28:0,bottom?MobileChrome.SURFACE:MobileChrome.BACKGROUND));
         if(bottom){
-            View handle=new View(this);
-            handle.setBackground(MobileChrome.round(this,3,MobileChrome.MUTED));
+            View handle=new View(this);handle.setBackground(MobileChrome.round(this,3,MobileChrome.MUTED));
             LinearLayout.LayoutParams handleParams=new LinearLayout.LayoutParams(dp(32),dp(4));
-            handleParams.gravity=android.view.Gravity.CENTER_HORIZONTAL;
-            handleParams.setMargins(0,0,0,dp(12));
+            handleParams.gravity=android.view.Gravity.CENTER_HORIZONTAL;handleParams.bottomMargin=dp(8);
             shell.addView(handle,handleParams);
-        }else shell.addView(MobileChrome.icon(this,"back","Retour",false,v->dialog.dismiss()),new LinearLayout.LayoutParams(dp(48),dp(48)));
-        TextView heading=label(title,bottom?22:30);
-        heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        heading.setPadding(dp(4),dp(4),0,dp(16));
-        shell.addView(heading);
+            TextView heading=label(title,22);heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            heading.setPadding(dp(6),dp(5),dp(6),dp(10));shell.addView(heading);
+        }else{
+            Runnable goBack=()->{dialog.dismiss();if(back!=null)back.run();};
+            LinearLayout toolbar=new LinearLayout(this);toolbar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            toolbar.setBackground(MobileChrome.round(this,28,MobileChrome.SURFACE));
+            toolbar.setPadding(dp(4),0,dp(12),0);
+            toolbar.addView(MobileChrome.icon(this,"back","Retour",false,v->goBack.run()),new LinearLayout.LayoutParams(dp(48),dp(48)));
+            TextView heading=label(title,21);
+            heading.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+            heading.setPadding(dp(4),dp(6),0,dp(6));heading.setMaxLines(2);
+            toolbar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+            shell.addView(toolbar,new LinearLayout.LayoutParams(-1,dp(58)));
+            if(back!=null)dialog.setOnKeyListener((d,key,event)->{
+                if(key==android.view.KeyEvent.KEYCODE_BACK&&event.getAction()==android.view.KeyEvent.ACTION_UP){goBack.run();return true;}
+                return false;
+            });
+        }
         ScrollView scroll=new ScrollView(this);
-        scroll.setFillViewport(false);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.addView(content);
-        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);
+        content.setPadding(0,dp(6),0,dp(12));
+        scroll.addView(content);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         dialog.setContentView(shell);
         android.view.Window w=dialog.getWindow();
         w.setBackgroundDrawableResource(android.R.color.transparent);
         w.setGravity(bottom?android.view.Gravity.BOTTOM:android.view.Gravity.FILL);
         w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         return dialog;
+    }
+
+    private void showFullPage(android.app.Dialog dialog){
+        dialog.show();dialog.getWindow().setLayout(-1,-1);
+        dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
+        dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
     }
 
     private void showModelMenu(){
@@ -846,72 +932,174 @@ public final class MainActivity extends Activity {
         option(list,"Modèle de transcription Vosk","",()->{dialog.dismiss();speechAction.performClick();});
         option(list,"Tester hors ligne","",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
         dialog.show();
-        dialog.getWindow().setLayout(-1,Math.min(dp(450),getResources().getDisplayMetrics().heightPixels-dp(56)));
+        dialog.getWindow().setLayout(-1,Math.min(dp(550),getResources().getDisplayMetrics().heightPixels-dp(56)));
     }
 
     private void showSettingsPage(){
         if(busy)return;
         LinearLayout list=column();
         android.app.Dialog dialog=page("Paramètres",false,list);
-        section(list,"Application");
-        option(list,"Mises à jour","Claude "+ReleaseUpdate.current(this),()->{dialog.dismiss();showUpdates();});
-        section(list,"Modèles et stockage");
-        option(list,"Modèles installés",model==null?"Aucun modèle sélectionné":display(model),()->{dialog.dismiss();models();});
-        option(list,"Bibliothèque Hugging Face","Rechercher et télécharger des GGUF",()->{dialog.dismiss();showCatalog();});
-        option(list,"Importer un modèle GGUF","Depuis le stockage du téléphone",()->{dialog.dismiss();pick.performClick();});
-        section(list,"Calcul local");
-        option(list,"Tester hors ligne","Vérifier le moteur sur une demande locale",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
-        option(list,"Libérer le modèle de la mémoire","Ne supprime ni modèle ni conversation",()->{dialog.dismiss();releaseModelSoon();state.setText("Libération du cache demandée.");});
-        option(list,"Modèle de transcription Vosk","Transcription locale de fichiers audio",()->{dialog.dismiss();speechAction.performClick();});
-        section(list,"Confidentialité");
-        TextView local=MobileChrome.caption(this,"Discussions et créations sur cet appareil. Aucun compte requis. "+(getFilesDir().getUsableSpace()/1048576)+" Mio libres.",13);
-        local.setPadding(dp(8),dp(8),dp(8),dp(12));list.addView(local);
-        dialog.show();
-        dialog.getWindow().setLayout(-1,-1);
-        dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
-        dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
+        LinearLayout identity=new LinearLayout(this);identity.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        identity.setPadding(dp(16),dp(15),dp(16),dp(15));
+        identity.setBackground(MobileChrome.round(this,26,MobileChrome.SURFACE));
+        ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.studio_icon);logo.setContentDescription("Logo Claude");
+        LinearLayout.LayoutParams icon=new LinearLayout.LayoutParams(dp(48),dp(48));icon.setMarginEnd(dp(14));
+        identity.addView(logo,icon);
+        LinearLayout names=column();TextView name=label("Claude",21);name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);name.setPadding(0,0,0,dp(3));
+        names.addView(name);names.addView(MobileChrome.caption(this,"Version "+installedVersion+" · IA locale",13));
+        identity.addView(names,new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout.LayoutParams card=new LinearLayout.LayoutParams(-1,-2);card.topMargin=dp(10);
+        list.addView(identity,card);
+        LinearLayout engines=group(list,"Intelligence artificielle");
+        row(engines,"database","Modèles et stockage","Modèles locaux et bibliothèque",()->{dialog.dismiss();showModelSettings();});
+        row(engines,"cpu","Performances","Moteur, mémoire et test local",()->{dialog.dismiss();showPerformanceSettings();});
+        LinearLayout application=group(list,"Application");
+        row(application,"download","Mises à jour","Version et vérification automatique",()->{dialog.dismiss();showUpdates();});
+        row(application,"shield","Confidentialité et données","Stockage et fonctionnement hors ligne",()->{dialog.dismiss();showPrivacySettings();});
+        showFullPage(dialog);
+    }
+
+    private void showModelSettings(){
+        if(busy)return;
+        LinearLayout list=column();android.app.Dialog dialog=page("Modèles et stockage",false,list,this::showSettingsPage);
+        LinearLayout models=group(list,"Modèles locaux");
+        row(models,"database","Modèles installés",model==null?"Aucun modèle sélectionné":display(model),()->{dialog.dismiss();models();});
+        row(models,"search","Bibliothèque Hugging Face","Découvrir et télécharger",()->{dialog.dismiss();showCatalog();});
+        row(models,"folder","Importer un modèle GGUF","Depuis les fichiers",()->{dialog.dismiss();pick.performClick();});
+        LinearLayout audio=group(list,"Audio");
+        row(audio,"mic","Modèle de transcription Vosk",Attachments.speechModel(this).isDirectory()?"Installé":"Importer un modèle vocal",()->{dialog.dismiss();speechAction.performClick();});
+        showFullPage(dialog);
+    }
+
+    private void showPerformanceSettings(){
+        if(busy)return;
+        LinearLayout list=column();android.app.Dialog dialog=page("Performances",false,list,this::showSettingsPage);
+        LinearLayout engine=group(list,"Moteur local");
+        row(engine,"cpu","Tester hors ligne","Vérifier le calcul sur l’appareil",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
+        row(engine,"refresh","Libérer le modèle de la mémoire","Vider le cache sans effacer les données",()->{dialog.dismiss();releaseModelSoon();state.setText("Libération du cache demandée.");});
+        TextView detail=MobileChrome.caption(this,"Le calcul s’adapte au mode économie et à la température. Le cache dépend de la mémoire disponible.",13);
+        detail.setPadding(dp(10),dp(14),dp(10),0);list.addView(detail);
+        showFullPage(dialog);
+    }
+
+    private void showPrivacySettings(){
+        if(busy)return;
+        LinearLayout list=column();android.app.Dialog dialog=page("Confidentialité et données",false,list,this::showSettingsPage);
+        LinearLayout privacy=group(list,"Sur cet appareil");
+        for(String[] item:new String[][]{
+            {"Calcul","Local, sans compte"},
+            {"Discussions et créations","Stockage privé de l’application"},
+            {"Espace disponible",(getFilesDir().getUsableSpace()/1048576)+" Mio"},
+            {"Internet","Bibliothèque et mises à jour uniquement"}
+        }){
+            LinearLayout line=column();line.setPadding(dp(16),dp(12),dp(16),dp(12));
+            TextView name=label(item[0],15);name.setPadding(0,0,0,dp(4));line.addView(name);
+            line.addView(MobileChrome.caption(this,item[1],13));privacy.addView(line,new LinearLayout.LayoutParams(-1,-2));
+        }
+        showFullPage(dialog);
+    }
+
+    private boolean autoUpdates(){return getPreferences(0).getBoolean("auto-updates",true);}
+    private String bannerVersion(){
+        String available=availableUpdate!=null&&availableUpdate.available?availableUpdate.version:"";
+        if(("downloading".equals(updatePhase)||"verifying".equals(updatePhase))&&!activeUpdateVersion.isEmpty())return activeUpdateVersion;
+        return UpdateBannerPolicy.version(installedVersion,available,stagedUpdateVersion);
+    }
+    private void refreshUpdateBanner(){
+        if(updateBanner==null)return;
+        String version=bannerVersion();
+        boolean active="downloading".equals(updatePhase)||"verifying".equals(updatePhase);
+        boolean visible=UpdateBannerPolicy.show(version,getPreferences(0).getString("dismissed-update",""),active);
+        String phase=active?updatePhase:version.equals(stagedUpdateVersion)&&!version.isEmpty()?"ready":"available";
+        String detail=active?("downloading".equals(phase)?updatePercent+" %":"Contrôle de la signature"):"ready".equals(phase)?"APK téléchargé · contrôle avant installation":
+            availableUpdate!=null&&version.equals(availableUpdate.version)?String.format(java.util.Locale.FRANCE,"%.1f Mo",availableUpdate.size/1000000.0):"";
+        if(!active&&!updateError.isEmpty())detail=updateError;
+        updateBanner.render(visible,version,phase,detail,updatePercent,!busy&&!loadingConversation);
+    }
+    private void dismissUpdateBanner(){
+        if(!"downloading".equals(updatePhase)&&!"verifying".equals(updatePhase)){
+            getPreferences(0).edit().putString("dismissed-update",bannerVersion()).apply();
+            refreshUpdateBanner();
+        }
+    }
+    private void bannerAction(){
+        if("downloading".equals(updatePhase)){
+            cancelled.set(true);state.setText("Annulation du téléchargement…");return;
+        }
+        if(busy||loadingConversation)return;
+        String version=bannerVersion();
+        if(!version.isEmpty()&&version.equals(stagedUpdateVersion)){installVerifiedUpdate();return;}
+        if(availableUpdate!=null&&availableUpdate.available&&version.equals(availableUpdate.version)){
+            ReleaseUpdate.Offer chosen=availableUpdate;
+            new android.app.AlertDialog.Builder(this).setTitle("Claude "+chosen.version)
+                .setMessage(String.format(java.util.Locale.FRANCE,"%.1f Mo · Télécharger le nouvel APK sans effacer les données ?",chosen.size/1000000.0))
+                .setPositiveButton("Télécharger",(a,b)->downloadUpdate(chosen)).setNegativeButton("Plus tard",null).show();
+        }
     }
 
     private void showUpdates(){
         if(busy)return;
-        LinearLayout list=column();
-        android.app.Dialog dialog=page("Mises à jour",false,list);
-        section(list,"Version installée");
-        TextView version=label("Claude "+ReleaseUpdate.current(this),22);
-        list.addView(version);
-        section(list,"Dernière version");
-        option(list,"Rechercher une mise à jour","Vérification volontaire sur GitHub",()->{dialog.dismiss();checkForUpdate();});
-        if(ReleaseUpdate.hasStaged(this))option(list,"Installer la mise à jour téléchargée","Signature et empreinte revérifiées",()->{dialog.dismiss();installVerifiedUpdate();});
-        TextView info=MobileChrome.caption(this,"Les modèles et conversations restent sur cet appareil. Internet est nécessaire uniquement pour rechercher et télécharger la mise à jour. Android demande une confirmation système pour installer le nouvel APK.",13);
-        info.setPadding(dp(8),dp(12),dp(8),dp(12));list.addView(info);
-        dialog.show();dialog.getWindow().setLayout(-1,-1);
-        dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
-        dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
+        LinearLayout list=column();android.app.Dialog dialog=page("Mises à jour",false,list,this::showSettingsPage);
+        LinearLayout app=group(list,"Version installée");
+        TextView version=label("Claude "+installedVersion,22);version.setPadding(dp(16),dp(14),dp(16),dp(14));app.addView(version);
+        LinearLayout actions=group(list,"Rechercher et installer");
+        row(actions,"refresh","Rechercher une mise à jour","Afficher la dernière version en bannière",()->{dialog.dismiss();checkForUpdate();});
+        if(ReleaseUpdate.hasStaged(this))row(actions,"download","Installer la mise à jour téléchargée","Vérifier l’APK avant installation",()->{dialog.dismiss();installVerifiedUpdate();});
+        LinearLayout preferences=group(list,"Préférences");
+        Switch automatic=new Switch(this);
+        automatic.setText("Recherche automatique");automatic.setTextSize(15);automatic.setTextColor(MobileChrome.TEXT);
+        automatic.setPadding(dp(16),dp(13),dp(16),dp(13));automatic.setMinHeight(dp(60));automatic.setChecked(autoUpdates());
+        automatic.setOnCheckedChangeListener((b,enabled)->{
+            getPreferences(0).edit().putBoolean("auto-updates",enabled).apply();
+            if(enabled){lastAutomaticCheck=-1;requestUpdateCheck(false);}
+        });
+        preferences.addView(automatic,new LinearLayout.LayoutParams(-1,-2));
+        TextView info=MobileChrome.caption(this,"La recherche automatique vérifie GitHub au démarrage. Aucun téléchargement ni installation automatique.",13);
+        info.setPadding(dp(10),dp(13),dp(10),0);list.addView(info);
+        showFullPage(dialog);
     }
 
-    private void checkForUpdate(){
-        if(busy)return;
-        if(!hasInternetRoute()){state.setText("Connexion requise pour rechercher une mise à jour.");return;}
-        busy=true;cancelled.set(false);refresh();state.setText("Recherche de la dernière version…");
-        worker.execute(()->{
-            try{
-                ReleaseUpdate.Offer offer=ReleaseUpdate.check(this);
-                ui.post(()->{
-                    if(isDestroyed())return;
-                    finishJob(offer.available?"Claude "+offer.version+" disponible.":"Claude est à jour.");
-                    if(cancelled.get()||!foreground)return;
-                    android.app.AlertDialog.Builder d=new android.app.AlertDialog.Builder(this).setTitle(offer.available?"Nouvelle version disponible":"Claude est à jour")
-                        .setMessage(offer.available?"Version "+offer.version+" · "+String.format(java.util.Locale.FRANCE,"%.1f Mo",offer.size/1000000.0)+"\n\nTélécharger et vérifier l’APK sans effacer vos données ?":"Version installée : "+offer.current);
-                    if(offer.available)d.setPositiveButton("Télécharger",(a,b)->downloadUpdate(offer)).setNegativeButton("Plus tard",null);
-                    else d.setPositiveButton("Fermer",null);
-                    d.show();
-                });
-            }catch(Exception e){ui.post(()->finishJob("Mise à jour · "+e.getMessage()));}
+    private void checkForUpdate(){requestUpdateCheck(true);}
+    private void requestUpdateCheck(boolean manual){
+        if(isDestroyed())return;
+        if(!stagedRead){
+            stagedRead=true;
+            updateChecks.execute(()->{
+                String saved=ReleaseUpdate.stagedVersion(this);
+                ui.post(()->{if(!isDestroyed()){stagedUpdateVersion=saved;refreshUpdateBanner();}});
+            });
+        }
+        if(busy||loadingConversation)return;
+        if(manual&&!hasInternetRoute()){state.setText("Connexion requise pour rechercher une mise à jour.");return;}
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!manual&&!UpdateBannerPolicy.due(autoUpdates(),foreground,hasInternetRoute(),lastAutomaticCheck,now))return;
+        if(manual){manualUpdateCheck=true;state.setText("Recherche de la dernière version…");}
+        if(checkingUpdate)return;
+        checkingUpdate=true;lastAutomaticCheck=now;
+        updateChecks.execute(()->{
+            ReleaseUpdate.Offer offer=null;String failure="";
+            try{offer=ReleaseUpdate.check(this);}catch(Exception e){failure=e.getMessage()==null?"GitHub inaccessible":e.getMessage();}
+            final ReleaseUpdate.Offer result=offer;final String error=failure;
+            ui.post(()->{
+                if(isDestroyed())return;
+                boolean requested=manualUpdateCheck;manualUpdateCheck=false;checkingUpdate=false;
+                if(!requested&&!autoUpdates())return;
+                if(result!=null){
+                    availableUpdate=result;
+                    if(requested){
+                        getPreferences(0).edit().remove("dismissed-update").apply();
+                        updateError="";
+                        if(!busy)state.setText(result.available?"Claude "+result.version+" disponible.":"Claude est à jour.");
+                    }
+                    refreshUpdateBanner();
+                }else if(requested&&!busy)state.setText(error.isEmpty()?"Recherche terminée.":"Mise à jour · "+error);
+            });
         });
     }
 
     private void downloadUpdate(ReleaseUpdate.Offer offer){
         if(busy)return;
+        activeUpdateVersion=offer.version;updatePhase="downloading";updateError="";updatePercent=0;
         busy=true;cancelled.set(false);refresh();state.setText("Téléchargement de Claude "+offer.version+"…");
         worker.execute(()->{
             try{
@@ -920,23 +1108,18 @@ public final class MainActivity extends Activity {
                     long now=android.os.SystemClock.elapsedRealtime();
                     if(p<100&&now-last[0]<250)return;
                     last[0]=now;
-                    ui.post(()->{if(!isDestroyed()&&!cancelled.get())state.setText("Mise à jour · "+p+" %");});
+                    ui.post(()->{if(!isDestroyed()&&!cancelled.get()){updatePercent=p;refreshUpdateBanner();}});
                 });
                 ui.post(()->{
                     if(isDestroyed())return;
+                    stagedUpdateVersion=offer.version;updatePhase="";updateError="";
                     finishJob("APK téléchargé et vérifié.");
-                    if(foreground&&!cancelled.get())new android.app.AlertDialog.Builder(this)
-                        .setTitle("Claude "+offer.version)
-                        .setMessage("Empreinte, identifiant et signature vérifiés. Installer maintenant ?")
-                        .setPositiveButton("Installer",(a,b)->installVerifiedUpdate())
-                        .setNegativeButton("Plus tard",null).show();
                 });
             }catch(Exception e){
                 ui.post(()->{
                     if(isDestroyed())return;
-                    finishJob("Mise à jour · "+e.getMessage());
-                    if(foreground&&!cancelled.get())new android.app.AlertDialog.Builder(this)
-                        .setTitle("Mise à jour non installée").setMessage(e.getMessage()).setPositiveButton("Fermer",null).show();
+                    updatePhase="";updateError=cancelled.get()?"Téléchargement annulé":e.getMessage()==null?"Téléchargement impossible":e.getMessage();
+                    finishJob("Mise à jour · "+updateError);
                 });
             }
         });
@@ -944,17 +1127,21 @@ public final class MainActivity extends Activity {
 
     private void installVerifiedUpdate(){
         if(busy)return;
+        activeUpdateVersion=stagedUpdateVersion;
+        if(activeUpdateVersion.isEmpty())activeUpdateVersion=ReleaseUpdate.stagedVersion(this);
+        updatePhase="verifying";updateError="";
         busy=true;cancelled.set(false);refresh();state.setText("Vérification de l’APK…");
         worker.execute(()->{
             try{
                 String version=ReleaseUpdate.verifyStaged(this);
                 ui.post(()->{
                     if(isDestroyed())return;
+                    stagedUpdateVersion=version;updatePhase="";
                     finishJob("Claude "+version+" prêt à installer.");
                     if(cancelled.get()||!foreground)return;
                     if(!getPackageManager().canRequestPackageInstalls()){
                         new android.app.AlertDialog.Builder(this).setTitle("Autoriser l’installation")
-                            .setMessage("Android doit autoriser Claude à installer sa propre mise à jour. Après l’autorisation, revenez dans Paramètres → Mises à jour → Installer la mise à jour téléchargée.")
+                            .setMessage("Autorisez Claude à installer sa propre mise à jour, puis revenez dans l’application et appuyez sur Installer la mise à jour.")
                             .setPositiveButton("Ouvrir les réglages Android",(a,b)->{
                                 try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}
                                 catch(Exception e){state.setText("Autorisation indisponible sur cet appareil.");}
@@ -964,7 +1151,13 @@ public final class MainActivity extends Activity {
                         catch(Exception e){state.setText("Installateur Android inaccessible.");}
                     }
                 });
-            }catch(Exception e){ui.post(()->finishJob("Installation bloquée · "+e.getMessage()));}
+            }catch(Exception e){
+                ui.post(()->{
+                    if(isDestroyed())return;
+                    updatePhase="";stagedUpdateVersion="";updateError=e.getMessage()==null?"APK non valide":e.getMessage();
+                    finishJob("Installation bloquée · "+updateError);
+                });
+            }
         });
     }
 
@@ -1090,7 +1283,10 @@ public final class MainActivity extends Activity {
             connection.setText("Internet non vérifié · calcul toujours local");
         }
     }
-    @Override protected void onResume(){super.onResume();foreground=true;if(connection!=null)refreshNetwork();if(activeStream!=null)signalStream();}
+    @Override protected void onResume(){
+        super.onResume();foreground=true;if(connection!=null)refreshNetwork();if(activeStream!=null)signalStream();
+        ui.postDelayed(()->{if(foreground&&!isDestroyed())requestUpdateCheck(false);},800);
+    }
     @Override protected void onStop(){
         foreground=false;
         clearFollow();
@@ -1101,7 +1297,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)releaseModelSoon();}
     @Override public void onLowMemory(){super.onLowMemory();releaseModelSoon();}
-    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(nativeReady&&!busy&&!loadingConversation&&model!=null);pick.setEnabled(!busy);download.setEnabled(!busy);stop.setEnabled(busy);select(workshop);if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
+    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(nativeReady&&!busy&&!loadingConversation&&model!=null);pick.setEnabled(!busy);download.setEnabled(!busy);stop.setEnabled(busy);select(workshop);refreshUpdateBanner();if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
         if(req==43){
             File source=exporting;exporting=null;
@@ -1236,6 +1432,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         cancelled.set(true);
         foreground=false;
+        updateChecks.shutdownNow();
         clearFollow();
         ui.removeCallbacksAndMessages(null);
         endStream();

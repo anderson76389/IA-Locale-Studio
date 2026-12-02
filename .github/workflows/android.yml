@@ -42,6 +42,8 @@ jobs:
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.ResponseBufferTest
           javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/UpdateMetadata.java android/tests/UpdateMetadataTest.java
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.UpdateMetadataTest
+          javac -cp "$RUNNER_TEMP/model-tests" -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/UpdateBannerPolicy.java android/tests/UpdateBannerPolicyTest.java
+          java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.UpdateBannerPolicyTest
       - name: Installer les outils Android
         uses: android-actions/setup-android@v3
         with:
