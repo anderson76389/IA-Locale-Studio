@@ -297,12 +297,13 @@ with tempfile.TemporaryDirectory() as tmp:
         db.executemany("INSERT INTO turns(category,thread,prompt,answer) VALUES(?,?,?,?)",[
             ("Texte","ci-long-history",f"Message {i:03d}",f"Réponse {i:03d}") for i in range(1,54)
         ])
-    remote="/data/local/tmp/claude-ci-history.db"
-    adb("push",str(dbpath),remote)
-    adb("shell","chmod","644",remote)
+    db.close()
     private("mkdir","-p","databases")
-    private("cp",remote,"databases/discussions.db")
-    adb("shell","rm",remote)
+    # Transfer directly to the debug app's private directory, avoiding
+    # SELinux access to /data/local/tmp from the app's run-as context.
+    subprocess.run(["adb","shell","-T",f"run-as {PACKAGE} sh -c 'cat > databases/discussions.db'"],
+                   input=dbpath.read_bytes(),check=True,timeout=35)
+    assert "discussions.db" in private("ls","databases")
 
 adb("logcat","-c")
 launch=adb("shell","am","start","-W","-n",f"{PACKAGE}/.MainActivity")
