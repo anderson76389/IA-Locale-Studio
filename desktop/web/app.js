@@ -105,7 +105,7 @@ function isAssistantCommand(text){
 const themes=['light','dark','oled'];
 function applyTheme(theme){
  if(!themes.includes(theme))theme='dark';
- document.documentElement.dataset.theme=theme;$('theme-select').value=theme;savePreference('theme',theme)
+ document.documentElement.dataset.theme=theme;$('theme-select').value=theme;$('selected-theme-icon').replaceChildren(settingIcon(theme==='light'?'sun':theme==='oled'?'oled':'moon'));savePreference('theme',theme)
 }
 $('theme-select').onchange=()=>applyTheme($('theme-select').value);
 applyTheme(preference('theme','dark'));
@@ -128,6 +128,19 @@ async function assistantChange(change){
  try{assistantProfile=await api('assistant/change',change);renderAssistant();assistantStatus('Paramètres enregistrés.');controls();return true}
  catch(e){assistantStatus(e.message);return false}
 }
+// Static local SVG symbols; untrusted titles and content remain text nodes.
+function settingIcon(glyph){
+ const ns='http://www.w3.org/2000/svg';
+ const svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use');
+ svg.setAttribute('class','setting-icon');svg.setAttribute('data-glyph',glyph);
+ svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.setAttribute('viewBox','0 0 24 24');
+ svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');
+ svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
+ use.setAttribute('href','settings-icons.svg#'+glyph);svg.append(use);return svg
+}
+function settingButton(button,glyph,label){
+ button.replaceChildren(settingIcon(glyph),document.createTextNode(label))
+}
 function renderAssistant(){
  if(!assistantProfile)return;
  for(const kind of ['memory','skills','plugins']){
@@ -139,10 +152,11 @@ function renderAssistant(){
    const row=document.createElement('div');row.className='assistant-entry';
    const copy=document.createElement('div'),title=document.createElement('strong'),detail=document.createElement('span');
    title.textContent=(kind==='plugins'?'/':'')+entry.name;detail.textContent=(entry.enabled?'Activé':'Désactivé')+' · '+entry.content.slice(0,160);
-   copy.append(title,detail);
+   const text=document.createElement('div');text.className='assistant-entry-copy';text.append(title,detail);
+   copy.className='assistant-entry-heading';copy.append(settingIcon(kind==='memory'?'memory':kind==='skills'?'skills':'plugin'),text);
    const actions=document.createElement('div');actions.className='line wrap';
-   const edit=document.createElement('button');edit.type='button';edit.textContent='Modifier';edit.onclick=()=>openAssistantEditor(kind,entry);
-   const remove=document.createElement('button');remove.type='button';remove.className='quiet';remove.textContent='Supprimer';
+   const edit=document.createElement('button');edit.type='button';settingButton(edit,'edit','Modifier');edit.onclick=()=>openAssistantEditor(kind,entry);
+   const remove=document.createElement('button');remove.type='button';remove.className='quiet';settingButton(remove,'trash','Supprimer');
    remove.onclick=()=>{if(confirm('Supprimer définitivement cet élément ? Les discussions existantes restent intactes.'))assistantChange({kind,action:'remove',id:entry.id})};
    actions.append(edit,remove);row.append(copy,actions);list.append(row);
   }
@@ -175,7 +189,7 @@ for(const kind of ['skills','plugins'])$(kind+'-import').onchange=async e=>{
 };
 $('prompt').addEventListener('input',controls);
 $('webui-address').textContent=location.origin+'/';
-$('webui-copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+'/');$('webui-copy').textContent='Lien copié'}catch{assistantStatus('Adresse : '+location.origin+'/')}};
+$('webui-copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+'/');settingButton($('webui-copy'),'check','Lien copié')}catch{assistantStatus('Adresse : '+location.origin+'/')}};
 $('update-auto').checked=preference('auto-updates','true')!=='false';
 $('update-auto').onchange=()=>{
  savePreference('auto-updates',String($('update-auto').checked));

@@ -188,3 +188,67 @@
 .update-status-strip .setting-icon{width:16px;height:16px}
 #update-strip-check{padding:4px 10px;min-height:32px;flex:none}
 @media(max-height:500px){.update-status-strip{padding:0 12px}#update-strip-check{min-height:28px;padding:2px 8px}}
+
+/* Same pictogram vocabulary and tonal palette as the native Android settings. */
+:root{--icon-lavender:#c7b9f4;--icon-lavender-bg:#39334b;--icon-blue:#9ed5eb;--icon-blue-bg:#243b48;--icon-green:#a0daba;--icon-green-bg:#253c34;--icon-gold:#f0cc91;--icon-gold-bg:#493b2c;--icon-red:#ffb2b7;--icon-red-bg:#482e35}
+:root[data-theme=light]{--icon-lavender:#60468e;--icon-lavender-bg:#e0d6f4;--icon-blue:#285f74;--icon-blue-bg:#d9ecf4;--icon-green:#236b50;--icon-green-bg:#daefe4;--icon-gold:#80520c;--icon-gold-bg:#f6e8d0;--icon-red:#9e3f47;--icon-red-bg:#f5e0e3}
+:root[data-theme=oled]{--icon-lavender-bg:#272035}
+.setting-icon{--glyph-ink:var(--icon-lavender);--glyph-bg:var(--icon-lavender-bg);color:var(--glyph-ink);margin:0}
+.setting-icon:is([data-glyph=gauge],[data-glyph=cpu],[data-glyph=browser]){--glyph-ink:var(--icon-blue);--glyph-bg:var(--icon-blue-bg)}
+.setting-icon:is([data-glyph=shield],[data-glyph=storage],[data-glyph=check],[data-glyph=restore]){--glyph-ink:var(--icon-green);--glyph-bg:var(--icon-green-bg)}
+.setting-icon:is([data-glyph=skills],[data-glyph=sun]){--glyph-ink:var(--icon-gold);--glyph-bg:var(--icon-gold-bg)}
+.setting-icon[data-glyph=trash]{--glyph-ink:var(--icon-red);--glyph-bg:var(--icon-red-bg)}
+#dialog .settings-section h3{gap:9px;margin-left:4px}
+#dialog .settings-section h3>.setting-icon{width:28px;height:28px;padding:4px;background:var(--glyph-bg);border-radius:9px}
+#dialog .setting-label{gap:12px;min-width:0;overflow-wrap:anywhere}
+#dialog :is(.settings-row,.tool-row,.assistant-entry-heading) .setting-label>.setting-icon,
+#dialog .assistant-entry-heading>.setting-icon,
+#dialog .assistant-category summary>.setting-icon,
+#dialog .settings-details summary>.setting-icon,
+#dialog .theme-glyph>.setting-icon{width:38px;height:38px;padding:7px;border-radius:13px;background:var(--glyph-bg);margin:0}
+#dialog .theme-glyph{display:inline-flex;flex:none}
+#dialog .assistant-category summary,#dialog .settings-details summary{display:flex;align-items:center;gap:12px;min-height:56px;list-style:none;padding:9px 16px}
+#dialog summary::-webkit-details-marker{display:none}
+#dialog :is(.assistant-category,.settings-details)>summary::after{content:"";width:8px;height:8px;border-top:2px solid var(--muted);border-right:2px solid var(--muted);transform:rotate(45deg);margin:0 6px 0 auto;flex:none}
+#dialog details[open]>summary::after{transform:rotate(135deg)}
+#dialog .settings-details{padding:0 0 12px}
+#dialog .settings-details pre{margin:0 16px 8px;max-width:calc(100% - 32px);overflow-wrap:anywhere}
+#dialog .settings-row{min-height:64px}
+#dialog .settings-tools{display:grid;padding:0 16px}
+#dialog .tool-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:10px 0;font-size:14px;min-height:58px}
+#dialog .tool-row+.tool-row{border-top:1px solid var(--border)}
+#dialog :is(.tool-row,.settings-row,.assistant-editor .check) input[type=checkbox]{flex:none;width:20px;height:20px;accent-color:var(--accent);padding:0;margin:0}
+#dialog .assistant-editor .check{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0}
+#dialog .assistant-entry-heading{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+#dialog .assistant-entry-copy{min-width:0;flex:1}
+#dialog .assistant-entry-copy strong,#dialog .assistant-entry-copy span{overflow-wrap:anywhere}
+#dialog .settings-top h2{display:flex;align-items:center;gap:10px}
+#dialog .settings-top h2>.setting-icon{width:24px;height:24px}
+#dialog button:not([hidden]),.icon-only{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+#dialog button .setting-icon{width:18px;height:18px;margin:0}
+#dialog button.primary .setting-icon{color:inherit}
+#dialog button.icon-only,#settings.icon-only{width:44px;height:44px;padding:0;flex:none;border-radius:16px}
+#dialog button.icon-only .setting-icon,#settings.icon-only .setting-icon{width:22px;height:22px}
+#dialog .import-control{gap:8px}
+#dialog .import-control .setting-icon{width:18px;height:18px}
+#dialog .storage-path{align-items:flex-start;flex-direction:column;gap:5px}
+#dialog .storage-path #root{margin:0;padding:0 0 4px 50px}
+#dialog .archive-label{flex:1 1 220px;min-width:0;display:grid;gap:8px;margin:0}
+#dialog .archive-label select{width:100%;min-width:0}
+#dialog .privacy-note{display:flex;gap:8px;align-items:flex-start;padding-bottom:14px}
+#dialog .privacy-note span{min-width:0}
+#dialog .privacy-note .setting-icon{width:19px;height:19px;margin-top:1px}
+#dialog :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:600px){
+ #dialog .settings-row{padding:12px 12px}
+ #dialog .settings-actions{padding:10px 12px}
+ #dialog .settings-tools{padding:0 12px}
+ #dialog .assistant-category summary,#dialog .settings-details summary{padding:8px 12px}
+ #dialog .assistant-entry-heading{flex-basis:100%}
+ #dialog .archive-label{flex-basis:100%}
+ #dialog .import-control input{width:130px}
+ #dialog .setting-label{gap:8px}
+}
+@media(forced-colors:active){
+ #dialog .setting-icon,#settings .setting-icon{color:ButtonText;forced-color-adjust:auto}
+}
