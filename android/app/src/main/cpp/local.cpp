@@ -34,6 +34,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
   std::lock_guard<std::mutex> lock(execution);
   try {
     if(stopped) throw std::runtime_error("Generation annulee");
+    const auto request_start=std::chrono::steady_clock::now();
     std::call_once(initialized, []{llama_backend_init();});
     const char *raw=env->GetStringUTFChars(path,nullptr);
     if(!raw) return nullptr;
@@ -95,26 +96,32 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       if(!on_snapshot)return nullptr;
     }
     bool sent=false;
+    size_t sent_bytes=0;
+    int generated_tokens=0;
     auto last=std::chrono::steady_clock::now();
     int limit=std::min({(int)max_tokens,1024,2048-(int)tokens.size()});
     for(int i=0;i<limit && !stopped;i++){
       llama_token token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
       if(llama_vocab_is_eog(vocab,token)) break;
+      ++generated_tokens;
       char small[256]; int len=llama_token_to_piece(vocab,token,small,sizeof(small),0,false);
       if(len>=0) out.append(small,len);
       else {std::vector<char> buf(-len); len=llama_token_to_piece(vocab,token,buf.data(),buf.size(),0,false); if(len<0) throw std::runtime_error("Token invalide"); out.append(buf.data(),len);}
-      // Send cumulative UTF-8 bytes at most every 80 ms. The Java UI
-      // coalesces snapshots and does not enqueue a redraw for each token.
+      // Send a first snapshot immediately and subsequent changes at most
+      // every 120 ms. The Java mailbox signals only genuinely new text.
       auto now=std::chrono::steady_clock::now();
-      if(on_snapshot && !out.empty() && (!sent || now-last>=std::chrono::milliseconds(80))){
+      if(on_snapshot && out.size()>sent_bytes && (!sent || now-last>=std::chrono::milliseconds(120))){
         jbyteArray snapshot=env->NewByteArray((jsize)out.size());
         if(!snapshot)return nullptr;
         env->SetByteArrayRegion(snapshot,0,(jsize)out.size(),reinterpret_cast<const jbyte*>(out.data()));
         if(!env->ExceptionCheck())env->CallVoidMethod(listener,on_snapshot,snapshot);
         env->DeleteLocalRef(snapshot);
         if(env->ExceptionCheck())return nullptr;
-        if(!sent)__android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","first response snapshot");
-        sent=true;last=now;
+        if(!sent){
+          auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(now-request_start).count();
+          __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","first response snapshot; latency_ms=%lld",(long long)ms);
+        }
+        sent=true;sent_bytes=out.size();last=now;
       }
       if(i+1<limit && !stopped && llama_decode(ctx.get(),llama_batch_get_one(&token,1))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec de la generation");
     }
@@ -132,6 +139,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       cached_model=std::move(model);cached_key=key;
       __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","model cached");
     }
+    auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-request_start).count();
+    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","generation finished; tokens=%d elapsed_ms=%lld threads=%d",generated_tokens,(long long)elapsed,(int)threads);
     return result;
   } catch(const std::exception &e){if(!env->ExceptionCheck())fail(env,e.what());return nullptr;}
 }

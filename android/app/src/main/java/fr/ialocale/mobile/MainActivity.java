@@ -18,22 +18,37 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 public final class MainActivity extends Activity {
     private static final int PICK=40;
-    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService worker=Executors.newSingleThreadExecutor(job->new Thread(()->{
+        try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LESS_FAVORABLE+2);}
+        catch(SecurityException ignored){}
+        job.run();
+    },"Claude-worker"));
     private final AtomicBoolean cancelled=new AtomicBoolean();
+    private final AtomicBoolean cacheReleaseQueued=new AtomicBoolean();
+    private final AtomicBoolean streamScheduled=new AtomicBoolean();
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
-    private boolean foreground;
+    private volatile boolean foreground;
+    private volatile boolean streamAccepting;
+    private long previewRevision;
     private ScrollView chatScroll;
+    private boolean fingerOnChat;
+    private long scrollEpoch;
+    private android.view.ViewTreeObserver.OnPreDrawListener scrollFollow;
     private ResponseBuffer activeStream;
     private TextView liveAnswer;
     private boolean streamShown;
     private final Runnable expireCache = this::releaseModelSoon;
-    private final Runnable streamTick = new Runnable(){
-        public void run(){
-            if(activeStream==null || isDestroyed())return;
-            drainStream();
-            ui.postDelayed(this,80);
-        }
+    private final Runnable streamTick=()->{
+        streamScheduled.set(false);
+        if(foreground && activeStream!=null && !isDestroyed())drainStream();
     };
+
+    // Called from JNI's worker via ResponseBuffer. No polling and at most
+    // one pending UI delivery, even if rendering is temporarily delayed.
+    private void signalStream(){
+        if(streamAccepting&&foreground&&streamScheduled.compareAndSet(false,true))
+            ui.post(streamTick);
+    }
     private boolean nativeReady=false,busy=false, code=false;
     private TextView state, modelLabel, output, connection;
     private EditText prompt;
@@ -56,12 +71,25 @@ public final class MainActivity extends Activity {
     private boolean media(){return !("Texte".equals(workshop)||"Code".equals(workshop));}
     private File creation(String id){return new File(new File(getFilesDir(),"creations"),id);}
     private void preview(File file){
+        final long revision=++previewRevision;
         currentMedia=file;if(player!=null){player.release();player=null;}videoPreview.stopPlayback();
         videoPreview.setVisibility(View.GONE);imagePreview.setImageDrawable(null);imagePreview.setVisibility(View.GONE);
         playMedia.setVisibility(View.GONE);saveMedia.setVisibility(file==null?View.GONE:View.VISIBLE);
         if(file==null)return;
         if(file.getName().endsWith(".png")){
-            imagePreview.setImageBitmap(android.graphics.BitmapFactory.decodeFile(file.getPath()));imagePreview.setVisibility(View.VISIBLE);
+            // Decode away from the render thread; discard stale previews
+            // when the user changes conversation before decoding finishes.
+            worker.execute(()->{
+                android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeFile(file.getPath());
+                ui.post(()->{
+                    if(isDestroyed()||revision!=previewRevision){
+                        if(bitmap!=null)bitmap.recycle();
+                        return;
+                    }
+                    if(bitmap==null){state.setText("Image indisponible.");return;}
+                    imagePreview.setImageBitmap(bitmap);imagePreview.setVisibility(View.VISIBLE);
+                });
+            });
         }else{
             playMedia.setVisibility(View.VISIBLE);
             if(file.getName().endsWith(".mp4")){videoPreview.setVisibility(View.VISIBLE);videoPreview.setVideoPath(file.getPath());videoPreview.seekTo(1);}
@@ -70,8 +98,21 @@ public final class MainActivity extends Activity {
     private void play(){
         if(currentMedia==null)return;
         if(currentMedia.getName().endsWith(".mp4")){videoPreview.seekTo(0);videoPreview.start();return;}
-        try{if(player!=null)player.release();player=new android.media.MediaPlayer();player.setDataSource(currentMedia.getPath());player.prepare();player.start();}
-        catch(Exception e){state.setText("Lecture impossible · "+e.getMessage());}
+        if(player!=null){player.release();player=null;}
+        try{
+            android.media.MediaPlayer next=new android.media.MediaPlayer();
+            player=next;
+            next.setDataSource(currentMedia.getPath());
+            next.setOnPreparedListener(p->{if(player==p&&!isDestroyed()&&foreground)p.start();});
+            next.setOnErrorListener((p,what,extra)->{
+                if(player==p){player=null;p.release();state.setText("Lecture impossible.");}
+                return true;
+            });
+            next.prepareAsync();
+        }catch(Exception e){
+            if(player!=null){player.release();player=null;}
+            state.setText("Lecture impossible · "+e.getMessage());
+        }
     }
     private void export(){
         if(currentMedia==null||busy)return;
@@ -126,6 +167,8 @@ public final class MainActivity extends Activity {
         TextView answer=label(text,17);
         answer.setTextIsSelectable(true);
         answer.setLineSpacing(dp(3),1);
+        answer.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        answer.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
         messages.addView(answer);
         return answer;
     }
@@ -146,12 +189,25 @@ public final class MainActivity extends Activity {
         return remaining<=dp(96);
     }
 
+    private void clearFollow(){
+        if(scrollFollow!=null&&chatScroll!=null){
+            android.view.ViewTreeObserver observer=chatScroll.getViewTreeObserver();
+            if(observer.isAlive())observer.removeOnPreDrawListener(scrollFollow);
+            scrollFollow=null;
+        }
+    }
+
     private void followBottom(boolean follow){
-        if(!follow || chatScroll==null)return;
-        chatScroll.post(()->{
-            if(!isDestroyed()&&chatScroll.getChildCount()>0)
+        if(!follow||chatScroll==null||fingerOnChat||scrollFollow!=null)return;
+        long epoch=scrollEpoch;
+        scrollFollow=()->{
+            clearFollow();
+            if(!isDestroyed()&&!fingerOnChat&&scrollEpoch==epoch&&chatScroll.getChildCount()>0)
                 chatScroll.scrollTo(0,Math.max(0,chatScroll.getChildAt(0).getHeight()-chatScroll.getHeight()));
-        });
+            return true;
+        };
+        chatScroll.getViewTreeObserver().addOnPreDrawListener(scrollFollow);
+        chatScroll.invalidate();
     }
 
     private void drainStream(){
@@ -168,7 +224,10 @@ public final class MainActivity extends Activity {
     }
 
     private void endStream(){
+        streamAccepting=false;
         ui.removeCallbacks(streamTick);
+        streamScheduled.set(false);
+        if(liveAnswer!=null)liveAnswer.setTextIsSelectable(true);
         activeStream=null;
         liveAnswer=null;
     }
@@ -183,7 +242,12 @@ public final class MainActivity extends Activity {
 
     private void releaseModelSoon(){
         ui.removeCallbacks(expireCache);
-        if(nativeReady&&!worker.isShutdown())worker.execute(MainActivity::releaseNativeCache);
+        if(nativeReady&&!worker.isShutdown()&&cacheReleaseQueued.compareAndSet(false,true)){
+            worker.execute(()->{
+                try{releaseNativeCache();}
+                finally{cacheReleaseQueued.set(false);}
+            });
+        }
     }
 
     private void scheduleCacheRelease(){
@@ -372,6 +436,15 @@ public final class MainActivity extends Activity {
         modelLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         ScrollView scroll = new ScrollView(this);
         chatScroll=scroll;
+        scroll.setOnTouchListener((v,event)->{
+            int action=event.getActionMasked();
+            if(action==android.view.MotionEvent.ACTION_DOWN){
+                fingerOnChat=true;scrollEpoch++;clearFollow();
+            }else if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){
+                fingerOnChat=false;
+            }
+            return false;
+        });
         scroll.setFillViewport(true);
         LinearLayout root = column();
         root.setPadding(dp(6),dp(12),dp(6),dp(12));
@@ -808,8 +881,15 @@ public final class MainActivity extends Activity {
             connection.setText("Internet non vérifié · calcul toujours local");
         }
     }
-    @Override protected void onResume(){super.onResume();foreground=true;if(connection!=null)refreshNetwork();}
-    @Override protected void onStop(){foreground=false;releaseModelSoon();super.onStop();}
+    @Override protected void onResume(){super.onResume();foreground=true;if(connection!=null)refreshNetwork();if(activeStream!=null)signalStream();}
+    @Override protected void onStop(){
+        foreground=false;
+        clearFollow();
+        if(player!=null){player.release();player=null;}
+        if(videoPreview!=null&&videoPreview.isPlaying())videoPreview.pause();
+        releaseModelSoon();
+        super.onStop();
+    }
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)releaseModelSoon();}
     @Override public void onLowMemory(){super.onLowMemory();releaseModelSoon();}
     private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(nativeReady&&!busy&&model!=null);pick.setEnabled(!busy);download.setEnabled(!busy);stop.setEnabled(busy);select(workshop);if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
@@ -817,9 +897,22 @@ public final class MainActivity extends Activity {
         if(req==43){
             File source=exporting;exporting=null;
             if(result!=RESULT_OK||source==null||data==null||data.getData()==null)return;
-            try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
-                if(out==null)throw new IOException("Destination inaccessible");java.nio.file.Files.copy(source.toPath(),out);state.setText("Création exportée.");
-            }catch(Exception e){state.setText("Export impossible · "+e.getMessage());}return;
+            if(busy)return;
+            Uri destination=data.getData();
+            busy=true;cancelled.set(false);refresh();state.setText("Export de la création…");
+            worker.submit(()->{
+                try(InputStream in=new BufferedInputStream(new FileInputStream(source));
+                    OutputStream raw=getContentResolver().openOutputStream(destination,"wt")){
+                    if(raw==null)throw new IOException("Destination inaccessible");
+                    byte[] chunk=new byte[65536];
+                    for(int n;(n=in.read(chunk))!=-1;){
+                        if(cancelled.get())throw new IOException("Export annulé ; fichier de destination éventuellement incomplet");
+                        raw.write(chunk,0,n);
+                    }
+                    raw.flush();
+                    ui.post(()->finishJob("Création exportée."));
+                }catch(Exception e){ui.post(()->finishJob("Export impossible · "+e.getMessage()));}
+            });return;
         }
         if((req==41||req==42)&&result==RESULT_OK&&data!=null&&data.getData()!=null&&!busy){
         Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Lecture locale en cours…");
@@ -850,7 +943,7 @@ public final class MainActivity extends Activity {
         final String nextThread=previousThread==null?java.util.UUID.randomUUID().toString():previousThread;
         final boolean retain=canCache(selected);
         final String cacheKey=selected.getAbsolutePath()+":"+selected.length()+":"+selected.lastModified();
-        final ResponseBuffer buffer=creating?null:new ResponseBuffer();
+        final ResponseBuffer buffer=creating?null:new ResponseBuffer(this::signalStream);
         ui.removeCallbacks(expireCache);
         busy=true;cancelled.set(false);resetStop();refresh();
         output.setText("");
@@ -868,16 +961,21 @@ public final class MainActivity extends Activity {
         if(buffer!=null){
             activeStream=buffer;
             liveAnswer=pendingAnswer;
+            liveAnswer.setTextIsSelectable(false);
             streamShown=false;
-            ui.post(streamTick);
+            streamAccepting=true;
             followBottom(true);
         }
         worker.submit(()->{
             try{
                 String recent=previousThread==null||test?"":conversations.recent(previousThread,2200);
                 String request=creating?MediaWorkshop.instructions(kind)+q:recent+(coding?"Réponds avec du code et des explications utiles :\n"+q:q);
-                // Keep spare CPU capacity for the UI, including on entry-level devices.
-                int threads=Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors()-1));
+                // Keep spare CPU capacity for UI; reduce concurrency in
+                // battery-saver or thermal pressure. Re-evaluated per request.
+                android.os.PowerManager pm=(android.os.PowerManager)getSystemService(Context.POWER_SERVICE);
+                boolean saving=pm!=null&&pm.isPowerSaveMode();
+                int thermal=pm!=null&&android.os.Build.VERSION.SDK_INT>=29?pm.getCurrentThermalStatus():0;
+                int threads=ResponseBuffer.workerThreads(Runtime.getRuntime().availableProcessors(),saving,thermal);
                 byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,threads,creating?MediaWorkshop.grammar(kind):null,cacheKey,retain,buffer);
                 if(cancelled.get())throw new IOException("Génération annulée");
                 if(result==null)throw new IOException("Réponse locale indisponible");
@@ -926,6 +1024,8 @@ public final class MainActivity extends Activity {
     private void finishJob(String s){if(isDestroyed())return;busy=false;state.setText(s);refresh();}
     @Override protected void onDestroy(){
         cancelled.set(true);
+        foreground=false;
+        clearFollow();
         ui.removeCallbacksAndMessages(null);
         endStream();
         if(nativeReady)stopNative();
