@@ -215,6 +215,7 @@ public final class MainActivity extends Activity {
                         addQuestion(turn.prompt,index++);
                         if(!mediaThread)addAnswer(turn.answer,index++);
                     }
+                    android.util.Log.d("ClaudeUI","history page size="+page.turns.size()+" older="+page.hasOlder);
                     if(!page.turns.isEmpty())oldestMessage=page.turns.get(0).id;
                     if(page.title!=null)conversationTitle.setText(page.title);
                     olderMessages.setVisibility(page.hasOlder?View.VISIBLE:View.GONE);
@@ -752,10 +753,15 @@ public final class MainActivity extends Activity {
         state.setText("Connexion à Hugging Face…");
         worker.submit(() -> {
             try {
-                File file = entry.install(getFilesDir(), cancelled::get, percent ->
-                    runOnUiThread(() -> {
-                        if (!isDestroyed() && !cancelled.get()) state.setText("Téléchargement · " + percent + " %");
-                    }));
+                long[] lastProgress={-1000L};
+                File file=entry.install(getFilesDir(),cancelled::get,percent->{
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if(percent<100&&now-lastProgress[0]<250)return;
+                    lastProgress[0]=now;
+                    ui.post(()->{
+                        if(!isDestroyed()&&!cancelled.get())state.setText("Téléchargement · "+percent+" %");
+                    });
+                });
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     releaseModelSoon();

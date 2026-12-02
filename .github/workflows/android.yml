@@ -19,7 +19,7 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Vérifier le verrouillage du logo
@@ -120,6 +120,14 @@ jobs:
         with:
           name: Claude-Android-interface
           path: android-ui-screenshots/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Conserver les mesures de performance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Claude-Android-performance
+          path: android-ui-metrics/
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4
