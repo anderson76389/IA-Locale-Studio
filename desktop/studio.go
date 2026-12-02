@@ -75,6 +75,7 @@ type Studio struct {
 	obsMu                      sync.Mutex
 	obs                        Report
 	obsAt                      time.Time
+    assistantMu                sync.Mutex
     staged                     stagedUpdate
     shutdownForUpdate          func()
     updatePort                 int
@@ -195,7 +196,15 @@ func (s *Studio) chat(ctx context.Context, job string, q Request) error {
 		messages = append([]Message{{Role: "system", Content: "Tu es un assistant de programmation. Réponds précisément et explique les risques."}}, messages...)
 	}
 	messages = append(messages, Message{Role: "user", Content: q.Prompt})
-	wire := make([]map[string]any, 0, len(messages))
+	wire := make([]map[string]any, 0, len(messages)+1)
+    s.assistantMu.Lock()
+    personalization,profileError:=s.readAssistant()
+    s.assistantMu.Unlock()
+    if profileError!=nil{return profileError}
+    if context:=personalization.context();context!=""{
+        // Never persist injected memory or skill text in conversation.json.
+        wire=append(wire,map[string]any{"role":"system","content":context})
+    }
 	for _, m := range messages {
 		item := map[string]any{"role": m.Role, "content": m.Content}
 		if m.ImageJob != "" {
@@ -602,6 +611,7 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path,"/api/update/"){s.updateAPI(w,r);return}
+    if r.URL.Path=="/api/assistant"||strings.HasPrefix(r.URL.Path,"/api/assistant/"){s.assistantAPI(w,r);return}
     switch r.Method + " " + r.URL.Path {
 	case "GET /api/history", "POST /api/history/delete":
 		s.historyAPI(w, r)

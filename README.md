@@ -72,3 +72,13 @@ Navigation par historique, cinq ateliers accessibles dans le panneau latéral, a
 ## Identité visuelle
 
 Le logo violet original est conservé sur Windows, Linux, Android et dans le navigateur. Les trois ressources originales (SVG, ICO et PNG) sont verrouillées par empreinte dans `branding/locked-icons.json` ; la CI refuse une modification accidentelle. Aucun téléchargement de logo externe. Les fichiers d’installation et identifiants d’application restent inchangés.
+
+## Personnalisation de l’IA
+
+- **Apparence** : clair, sombre ou sombre OLED (fond noir), préférences locales.
+- **Mémoire de l’IA** : informations éditables et désactivables, ajout explicite dans les réglages ou par `Souviens-toi que…` / `/memoriser`. Injection bornée dans les prochaines demandes Texte/Code ; aucune extraction automatique de l’ensemble de l’historique.
+- **Compétences** : instructions Markdown créées/importées localement. Un import est désactivé jusqu’à validation.
+- **Plugins** : `/calcul 2+3*4`, `/date`, `/texte un texte`, commandes JSON déclaratives `{ "command": "maj", "operation": "upper" }`. Opérations autorisées : `upper`, `lower`, `trim`, `count`, `reverse`. Pas d'exécution de code externe, de compatibilité MCP générale ou de commande automatique du modèle.
+- **WebUI** : PC sur localhost:1420 ; Android, démarrage volontaire depuis les paramètres sur 127.0.0.1:1420, accès par jeton privé révocable. Le navigateur mobile commande le moteur local et les cinq ateliers. Pas d’accès LAN ni de service Android permanent en arrière-plan.
+
+La mémoire et les compétences restent sur chaque appareil ; aucun compte ou service de synchronisation n’est ajouté. Supprimer une mémoire ne supprime pas les anciennes discussions ni les sauvegardes déjà exportées.

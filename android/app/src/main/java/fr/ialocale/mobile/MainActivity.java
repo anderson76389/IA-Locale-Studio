@@ -65,7 +65,8 @@ public final class MainActivity extends Activity {
     private String chosenTheme;
     private static final int IMPORT_SKILL=45,IMPORT_PLUGIN=46;
     private LocalWebServer webServer;
-    private long webSession;
+    private volatile long webSession;
+    private volatile LocalWebServer pendingWebServer;
     private boolean webBusy;
     private String webId="",webState="",webKind="",webPrompt="",webAnswer="",webMessage="";
     private File webOutput;
@@ -1053,7 +1054,10 @@ public final class MainActivity extends Activity {
                     }
                     public File output()throws Exception{return webOnMain(session,()->webOutput);}
                 });
+                pendingWebServer=opened;
+                if(session!=webSession||isDestroyed()){opened.close();pendingWebServer=null;return;}
                 ui.post(()->{
+                    pendingWebServer=null;
                     if(isDestroyed()||session!=webSession){opened.close();return;}
                     webServer=opened;finishJob("WebUI actif · accès sur cet appareil.");showWebUiSettings();
                 });
@@ -1062,6 +1066,7 @@ public final class MainActivity extends Activity {
     }
     private void closeWebServer(){
         ++webSession;
+        LocalWebServer pending=pendingWebServer;pendingWebServer=null;if(pending!=null)pending.close();
         if(webServer!=null){webServer.close();webServer=null;}
         webThreads.clear();webId="";webState="";webKind="";webPrompt="";webAnswer="";webMessage="";webOutput=null;
     }
@@ -1147,13 +1152,14 @@ public final class MainActivity extends Activity {
     }
 
     private void showAppearanceSettings(){
-        if(busy||loadingConversation)return;
+        if(busy)return;
         LinearLayout list=column();android.app.Dialog dialog=page("Apparence",false,list,this::showSettingsPage);
         LinearLayout themes=group(list,"Thème");
         for(String[] item:new String[][]{{"light","Clair","Surfaces claires"},{"dark","Sombre","Graphite et lavande"},{"oled","Sombre OLED","Fond noir véritable"}}){
             String theme=item[0];
             row(themes,theme.equals(chosenTheme)?"check":"settings",item[1],item[2]+(theme.equals(chosenTheme)?" · Actif":""),()->{
                 if(theme.equals(chosenTheme))return;
+                if(loadingConversation){Toast.makeText(this,"Attendez le chargement de la discussion.",Toast.LENGTH_SHORT).show();return;}
                 if(webServer!=null){state.setText("Arrêtez WebUI avant de changer de thème.");new android.app.AlertDialog.Builder(this).setMessage("Arrêtez WebUI avant de changer de thème.").setPositiveButton("Fermer",null).show();return;}
                 getPreferences(0).edit().putString("theme",theme).apply();
                 reopenAppearance=true;dialog.dismiss();recreate();
