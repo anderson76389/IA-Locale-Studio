@@ -153,7 +153,7 @@ public final class MainActivity extends Activity {
         if(files==null||files.length==0){
             LinearLayout empty=group(list,"Aucun modèle installé");
             row(empty,"search","Bibliothèque Hugging Face","Découvrir des modèles",()->{dialog.dismiss();showCatalog();});
-            row(empty,"folder","Importer un modèle GGUF","Choisir un fichier local",()->{dialog.dismiss();pick.performClick();});
+            row(empty,"import","Importer un modèle GGUF","Choisir un fichier local",()->{dialog.dismiss();pick.performClick();});
         }else{
             java.util.Arrays.sort(files,java.util.Comparator.comparing(this::display,String.CASE_INSENSITIVE_ORDER));
             LinearLayout installed=group(list,"Modèles sur cet appareil");
@@ -179,7 +179,7 @@ public final class MainActivity extends Activity {
             model=file;getPreferences(0).edit().putString("model",file.getName()).apply();
             refresh();state.setText("Modèle sélectionné.");
         });
-        row(actions,"folder","Supprimer définitivement","Retirer le fichier du stockage local",()->{
+        row(actions,"trash","Supprimer définitivement","Retirer le fichier du stockage local",()->{
             new android.app.AlertDialog.Builder(this).setTitle("Supprimer le modèle ?")
                 .setMessage(display(file)+" sera supprimé. Les conversations restent disponibles.")
                 .setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(a,b)->{
@@ -857,10 +857,10 @@ public final class MainActivity extends Activity {
     private void option(LinearLayout list,String title,String description,Runnable action){
         String glyph="database";
         if(title.contains("Hugging")||title.equals("Rechercher"))glyph="search";
-        else if(title.contains("Importer"))glyph="folder";
+        else if(title.contains("Importer"))glyph="import";
         else if(title.contains("Vosk"))glyph="mic";
         else if(title.contains("modèle")||title.contains("Modèles"))glyph="database";
-        else if(title.contains("Tester"))glyph="cpu";
+        else if(title.contains("Tester"))glyph="test";
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
         params.bottomMargin=dp(6);
         View row=MobileChrome.row(this,glyph,title,description,action);
@@ -978,16 +978,16 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams card=new LinearLayout.LayoutParams(-1,-2);card.topMargin=dp(10);
         list.addView(identity,card);
         LinearLayout engines=group(list,"Intelligence artificielle");
-        row(engines,"database","Modèles et stockage","Modèles locaux et bibliothèque",()->{dialog.dismiss();showModelSettings();});
-        row(engines,"cpu","Performances","Moteur, mémoire et test local",()->{dialog.dismiss();showPerformanceSettings();});
+        row(engines,"storage","Modèles et stockage","Modèles locaux et bibliothèque",()->{dialog.dismiss();showModelSettings();});
+        row(engines,"gauge","Performances","Moteur, mémoire et test local",()->{dialog.dismiss();showPerformanceSettings();});
         LinearLayout assistant=group(list,"Personnalisation de l’IA");
-        row(assistant,"database","Mémoire de l’IA","Informations enregistrées entre les discussions",()->{dialog.dismiss();showPersonalization("memory");});
-        row(assistant,"folder","Compétences","Instructions réutilisables",()->{dialog.dismiss();showPersonalization("skills");});
-        row(assistant,"settings","Plugins","Outils locaux et commandes",()->{dialog.dismiss();showPersonalization("plugins");});
+        row(assistant,"memory","Mémoire de l’IA","Informations enregistrées entre les discussions",()->{dialog.dismiss();showPersonalization("memory");});
+        row(assistant,"skills","Compétences","Instructions réutilisables",()->{dialog.dismiss();showPersonalization("skills");});
+        row(assistant,"plugin","Plugins","Outils locaux et commandes",()->{dialog.dismiss();showPersonalization("plugins");});
         LinearLayout application=group(list,"Application");
-        row(application,"settings","Apparence","Clair, sombre et sombre OLED",()->{dialog.dismiss();showAppearanceSettings();});
-        row(application,"globe","WebUI","Interface depuis le navigateur",()->{dialog.dismiss();showWebUiSettings();});
-        row(application,"download","Mises à jour","Version et vérification automatique",()->{dialog.dismiss();showUpdates();});
+        row(application,"palette","Apparence","Clair, sombre et sombre OLED",()->{dialog.dismiss();showAppearanceSettings();});
+        row(application,"browser","WebUI","Interface depuis le navigateur",()->{dialog.dismiss();showWebUiSettings();});
+        row(application,"update","Mises à jour","Version et vérification automatique",()->{dialog.dismiss();showUpdates();});
         row(application,"shield","Confidentialité et données","Stockage et fonctionnement hors ligne",()->{dialog.dismiss();showPrivacySettings();});
         showFullPage(dialog);
     }
@@ -998,17 +998,17 @@ public final class MainActivity extends Activity {
         LinearLayout local=group(list,"Serveur local");
         if(webServer==null){
             personalNote(local,"Arrêté · aucun port ouvert");
-            row(local,"globe","Démarrer WebUI","Utiliser le modèle installé depuis le navigateur du téléphone",()->{
+            row(local,"play","Démarrer WebUI","Utiliser le modèle installé depuis le navigateur du téléphone",()->{
                 dialog.dismiss();startWebServer();
             });
         }else{
             personalNote(local,"Actif · uniquement sur 127.0.0.1:1420");
-            row(local,"globe","Ouvrir WebUI","Ouvrir la session sécurisée",()->{
+            row(local,"external","Ouvrir WebUI","Ouvrir la session sécurisée",()->{
                 if(webServer==null)return;
                 try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(webServer.link())));}
                 catch(Exception e){new android.app.AlertDialog.Builder(this).setMessage("Aucun navigateur disponible. Copiez le lien.").setPositiveButton("Fermer",null).show();}
             });
-            row(local,"folder","Copier le lien sécurisé","Le lien contient un jeton de session privé",()->{
+            row(local,"copy","Copier le lien sécurisé","Le lien contient un jeton de session privé",()->{
                 if(webServer==null)return;
                 android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
                 if(clipboard!=null){
@@ -1022,10 +1022,10 @@ public final class MainActivity extends Activity {
                 }
                 Toast.makeText(this,"Lien copié",Toast.LENGTH_SHORT).show();
             });
-            row(local,"info","Afficher le lien sécurisé","Uniquement pour ce navigateur",()->{
+            row(local,"link","Afficher le lien sécurisé","Uniquement pour ce navigateur",()->{
                 if(webServer!=null)new android.app.AlertDialog.Builder(this).setTitle("Lien de session privé").setMessage(webServer.link()).setPositiveButton("Fermer",null).show();
             });
-            row(local,"close","Arrêter WebUI","Fermer le serveur et révoquer le jeton",()->{
+            row(local,"stop","Arrêter WebUI","Fermer le serveur et révoquer le jeton",()->{
                 closeWebServer();dialog.dismiss();showWebUiSettings();
             });
         }
@@ -1157,7 +1157,7 @@ public final class MainActivity extends Activity {
         LinearLayout themes=group(list,"Thème");
         for(String[] item:new String[][]{{"light","Clair","Surfaces claires"},{"dark","Sombre","Graphite et lavande"},{"oled","Sombre OLED","Fond noir véritable"}}){
             String theme=item[0];
-            row(themes,theme.equals(chosenTheme)?"check":"settings",item[1],item[2]+(theme.equals(chosenTheme)?" · Actif":""),()->{
+            row(themes,"light".equals(theme)?"sun":"oled".equals(theme)?"oled":"moon",item[1],item[2]+(theme.equals(chosenTheme)?" · Actif":""),()->{
                 if(theme.equals(chosenTheme))return;
                 if(loadingConversation){Toast.makeText(this,"Attendez le chargement de la discussion.",Toast.LENGTH_SHORT).show();return;}
                 if(webServer!=null){state.setText("Arrêtez WebUI avant de changer de thème.");new android.app.AlertDialog.Builder(this).setMessage("Arrêtez WebUI avant de changer de thème.").setPositiveButton("Fermer",null).show();return;}
@@ -1171,10 +1171,15 @@ public final class MainActivity extends Activity {
     private String personalTitle(String kind){
         return "memory".equals(kind)?"Mémoire de l’IA":"skills".equals(kind)?"Compétences":"Plugins";
     }
-    private void personalSwitch(LinearLayout list,String text,boolean checked,java.util.function.Consumer<Boolean> action){
+    private Switch personalSwitch(LinearLayout list,String glyph,String text,boolean checked,java.util.function.Consumer<Boolean> action){
+        LinearLayout line=new LinearLayout(this);line.setGravity(android.view.Gravity.CENTER_VERTICAL);line.setPadding(dp(12),dp(6),dp(12),dp(6));
+        LinearLayout.LayoutParams icon=new LinearLayout.LayoutParams(dp(40),dp(40));icon.setMarginEnd(dp(12));
+        line.addView(MobileChrome.settingIcon(this,glyph),icon);
         Switch sw=new Switch(this);sw.setText(text);sw.setTextSize(15);sw.setTextColor(MobileChrome.TEXT);
-        sw.setPadding(dp(16),dp(12),dp(16),dp(12));sw.setMinHeight(dp(58));sw.setChecked(checked);
-        sw.setOnCheckedChangeListener((b,v)->action.accept(v));list.addView(sw,new LinearLayout.LayoutParams(-1,-2));
+        sw.setMinHeight(dp(48));sw.setPadding(0,dp(8),0,dp(8));sw.setChecked(checked);
+        sw.setOnCheckedChangeListener((b,v)->action.accept(v));
+        line.addView(sw,new LinearLayout.LayoutParams(0,-2,1));list.addView(line,new LinearLayout.LayoutParams(-1,-2));
+        return sw;
     }
     private void personalNote(LinearLayout list,String text){
         TextView note=MobileChrome.caption(this,text,13);note.setPadding(dp(10),dp(10),dp(10),dp(8));list.addView(note);
@@ -1183,11 +1188,11 @@ public final class MainActivity extends Activity {
         if(busy)return;
         LinearLayout list=column();android.app.Dialog dialog=page(personalTitle(kind),false,list,this::showSettingsPage);
         LinearLayout preferences=group(list,"Activation");
-        personalSwitch(preferences,"memory".equals(kind)?"Utiliser la mémoire":"skills".equals(kind)?"Utiliser les compétences":"Activer les plugins",personal.enabled(kind),v->personal.enabled(kind,v));
+        personalSwitch(preferences,"memory".equals(kind)?"memory":"skills".equals(kind)?"skills":"plugin","memory".equals(kind)?"Utiliser la mémoire":"skills".equals(kind)?"Utiliser les compétences":"Activer les plugins",personal.enabled(kind),v->personal.enabled(kind,v));
         if("plugins".equals(kind)){
             LinearLayout builtin=group(list,"Outils intégrés");
             for(String[] tool:new String[][]{{"calcul","Calculatrice · /calcul 2+3*4"},{"date","Date locale · /date"},{"texte","Statistiques · /texte un texte"}})
-                personalSwitch(builtin,tool[1],personal.builtInEnabled(tool[0]),v->personal.builtInEnabled(tool[0],v));
+                personalSwitch(builtin,"calcul".equals(tool[0])?"calculator":"date".equals(tool[0])?"calendar":"text",tool[1],personal.builtInEnabled(tool[0]),v->personal.builtInEnabled(tool[0],v));
             personalNote(list,"Les outils s’exécutent uniquement avec une commande explicite. Les plugins importés utilisent des transformations de texte autorisées, sans code exécutable ni accès réseau.");
         }else if("memory".equals(kind)){
             personalNote(list,"Ajoutez une information ici ou écrivez « Souviens-toi que… » ou /memoriser dans Texte ou Code. La mémoire est distincte de l’historique ; elle est injectée dans les prochaines demandes locales, dans la limite du contexte.");
@@ -1195,16 +1200,16 @@ public final class MainActivity extends Activity {
         LinearLayout saved=group(list,"plugins".equals(kind)?"Plugins personnalisés":"memory".equals(kind)?"Informations enregistrées":"Compétences enregistrées");
         try{
             for(AssistantContext.Entry e:personal.list(kind)){
-                row(saved,e.enabled?"check":"folder","plugins".equals(kind)?"/"+e.name:e.name,e.enabled?"Activé · "+e.content:"Désactivé",()->{dialog.dismiss();editPersonal(kind,e);});
+                row(saved,"memory".equals(kind)?"memory":"skills".equals(kind)?"file":"plugin","plugins".equals(kind)?"/"+e.name:e.name,e.enabled?"Activé · "+e.content:"Désactivé",()->{dialog.dismiss();editPersonal(kind,e);});
             }
         }catch(Exception e){personalNote(list,e.getMessage());}
         LinearLayout actions=group(list,"Gestion");
         row(actions,"plus","memory".equals(kind)?"Ajouter une mémoire":"skills".equals(kind)?"Créer une compétence":"Créer un plugin","Enregistrer sur cet appareil",()->{dialog.dismiss();editPersonal(kind,null);});
-        if(!"memory".equals(kind))row(actions,"folder","skills".equals(kind)?"Importer un fichier Markdown":"Importer un plugin JSON","skills".equals(kind)?".md ou .txt":".json déclaratif",()->{
+        if(!"memory".equals(kind))row(actions,"import","skills".equals(kind)?"Importer un fichier Markdown":"Importer un plugin JSON","skills".equals(kind)?".md ou .txt":".json déclaratif",()->{
             dialog.dismiss();Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);
             startActivityForResult(i,"skills".equals(kind)?IMPORT_SKILL:IMPORT_PLUGIN);
         });
-        row(actions,"close","Tout supprimer","Supprimer uniquement cette catégorie",()->new android.app.AlertDialog.Builder(this).setTitle("Tout supprimer ?")
+        row(actions,"trash","Tout supprimer","Supprimer uniquement cette catégorie",()->new android.app.AlertDialog.Builder(this).setTitle("Tout supprimer ?")
             .setMessage("Les éléments enregistrés de cette catégorie seront supprimés. Les discussions existantes restent intactes.")
             .setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(a,b)->{
                 personal.clear(kind);dialog.dismiss();showPersonalization(kind);
@@ -1228,7 +1233,7 @@ public final class MainActivity extends Activity {
         form.addView(name,new LinearLayout.LayoutParams(-1,-2));
         EditText content=personalField(plugin?"upper, lower, trim, count, reverse":"Information ou instructions",existing==null?"":existing.content,3000,!plugin);
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.topMargin=dp(8);form.addView(content,params);
-        Switch enabled=new Switch(this);enabled.setText("Activé");enabled.setTextColor(MobileChrome.TEXT);enabled.setPadding(dp(12),dp(10),dp(12),dp(10));enabled.setChecked(existing==null||existing.enabled);form.addView(enabled);
+        Switch enabled=personalSwitch(form,"check","Activé",existing==null||existing.enabled,v->{});
         LinearLayout actions=group(list,"Enregistrement");
         row(actions,"check","Enregistrer","Appliquer aux prochaines demandes",()->{
             try{
@@ -1236,7 +1241,7 @@ public final class MainActivity extends Activity {
                 dialog.dismiss();showPersonalization(kind);
             }catch(Exception e){new android.app.AlertDialog.Builder(this).setMessage(e.getMessage()).setPositiveButton("Fermer",null).show();}
         });
-        if(existing!=null)row(actions,"close","Supprimer définitivement","Retirer cet élément de la mémoire ou des outils",()->new android.app.AlertDialog.Builder(this)
+        if(existing!=null)row(actions,"trash","Supprimer définitivement","Retirer cet élément de la mémoire ou des outils",()->new android.app.AlertDialog.Builder(this)
             .setTitle("Supprimer cet élément ?").setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(a,b)->{
                 personal.remove(kind,existing.id);dialog.dismiss();showPersonalization(kind);
             }).show());
@@ -1278,7 +1283,7 @@ public final class MainActivity extends Activity {
         LinearLayout models=group(list,"Modèles locaux");
         row(models,"database","Modèles installés",model==null?"Aucun modèle sélectionné":display(model),()->{dialog.dismiss();models();});
         row(models,"search","Bibliothèque Hugging Face","Découvrir et télécharger",()->{dialog.dismiss();showCatalog();});
-        row(models,"folder","Importer un modèle GGUF","Depuis les fichiers",()->{dialog.dismiss();pick.performClick();});
+        row(models,"import","Importer un modèle GGUF","Depuis les fichiers",()->{dialog.dismiss();pick.performClick();});
         LinearLayout audio=group(list,"Audio");
         row(audio,"mic","Modèle de transcription Vosk",Attachments.speechModel(this).isDirectory()?"Installé":"Importer un modèle vocal",()->{dialog.dismiss();speechAction.performClick();});
         showFullPage(dialog);
@@ -1288,8 +1293,8 @@ public final class MainActivity extends Activity {
         if(busy)return;
         LinearLayout list=column();android.app.Dialog dialog=page("Performances",false,list,this::showSettingsPage);
         LinearLayout engine=group(list,"Moteur local");
-        row(engine,"cpu","Tester hors ligne","Vérifier le calcul sur l’appareil",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
-        row(engine,"refresh","Libérer le modèle de la mémoire","Vider le cache sans effacer les données",()->{dialog.dismiss();releaseModelSoon();state.setText("Libération du cache demandée.");});
+        row(engine,"test","Tester hors ligne","Vérifier le calcul sur l’appareil",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
+        row(engine,"bolt","Libérer le modèle de la mémoire","Vider le cache sans effacer les données",()->{dialog.dismiss();releaseModelSoon();state.setText("Libération du cache demandée.");});
         TextView detail=MobileChrome.caption(this,"Le calcul s’adapte au mode économie et à la température. Le cache dépend de la mémoire disponible.",13);
         detail.setPadding(dp(10),dp(14),dp(10),0);list.addView(detail);
         showFullPage(dialog);
@@ -1300,15 +1305,11 @@ public final class MainActivity extends Activity {
         LinearLayout list=column();android.app.Dialog dialog=page("Confidentialité et données",false,list,this::showSettingsPage);
         LinearLayout privacy=group(list,"Sur cet appareil");
         for(String[] item:new String[][]{
-            {"Calcul","Local, sans compte"},
-            {"Discussions et créations","Stockage privé de l’application"},
-            {"Espace disponible",(getFilesDir().getUsableSpace()/1048576)+" Mio"},
-            {"Internet","Bibliothèque et mises à jour uniquement"}
-        }){
-            LinearLayout line=column();line.setPadding(dp(16),dp(12),dp(16),dp(12));
-            TextView name=label(item[0],15);name.setPadding(0,0,0,dp(4));line.addView(name);
-            line.addView(MobileChrome.caption(this,item[1],13));privacy.addView(line,new LinearLayout.LayoutParams(-1,-2));
-        }
+            {"cpu","Calcul","Local, sans compte"},
+            {"lock","Discussions et créations","Stockage privé de l’application"},
+            {"storage","Espace disponible",(getFilesDir().getUsableSpace()/1048576)+" Mio"},
+            {"globe","Internet","Bibliothèque et mises à jour uniquement"}
+        })row(privacy,item[0],item[1],item[2],null);
         showFullPage(dialog);
     }
 
