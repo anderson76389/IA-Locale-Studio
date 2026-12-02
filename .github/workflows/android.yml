@@ -60,7 +60,8 @@ jobs:
         working-directory: android
         shell: bash
         run: |
-          export IA_VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          export IA_VERSION_CODE=$((1000000 + GITHUB_RUN_NUMBER))
+          export IA_VERSION_NAME="0.2.${GITHUB_RUN_NUMBER}"
           gradle --no-daemon --max-workers=2 :app:assembleDebug
       - name: Signature de publication (si configurée)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

@@ -68,14 +68,14 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           mkdir -p ../dist
-          go build -trimpath -ldflags="-s -w" -o "../dist/${{ matrix.binary }}" .
+          go build -trimpath -ldflags="-s -w -X main.appVersion=0.2.${GITHUB_RUN_NUMBER}" -o "../dist/${{ matrix.binary }}" .
       - name: Inscrire le logo et le nom dans le fichier Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           npm install --prefix "$env:RUNNER_TEMP/studio-brand" --ignore-scripts --no-audit --no-fund rcedit@4.0.1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP/studio-brand/node_modules/rcedit/bin/rcedit-x64.exe" dist/IA-Locale-Studio.exe --set-icon desktop/studio.ico --set-version-string ProductName "Claude" --set-version-string FileDescription "Claude"
+          & "$env:RUNNER_TEMP/studio-brand/node_modules/rcedit/bin/rcedit-x64.exe" dist/IA-Locale-Studio.exe --set-icon desktop/studio.ico --set-version-string ProductName "Claude" --set-version-string FileDescription "Claude" --set-file-version "0.2.$env:GITHUB_RUN_NUMBER.0" --set-product-version "0.2.$env:GITHUB_RUN_NUMBER.0"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Vérifier le nom et l’icône de l’EXE
         if: runner.os == 'Windows'
@@ -156,7 +156,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag="preview-${GITHUB_SHA:0:12}"
+          # The same immutable version is embedded in all three binaries.
+          tag="v0.2.${GITHUB_RUN_NUMBER}"
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo "Compilation dépassée par une version plus récente : pas de publication."
+            exit 0
+          fi
           if gh release view "$tag" --json isDraft >/dev/null 2>&1; then
             if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == "false" ]]; then
               gh release view "$tag" --json assets --jq '.assets[].name' | sort > /tmp/published-assets
@@ -164,9 +170,25 @@ jobs:
               exit 0
             fi
           else
-            gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" --title "Claude - Préversion ${GITHUB_SHA:0:12}" --notes "PC : moteurs Ollama et ComfyUI à installer localement. Android : cinq ateliers sur CPU avec un GGUF local, à importer séparément. Sans clé de publication configurée, signature debug et mises à jour Android en place non garanties. Tests CI, pas de validation physique GPU/téléphone."
+            cat > /tmp/claude-notes.md <<'NOTES'
+          ## Télécharger Claude
+          | Plateforme | Fichier |
+          |---|---|
+          | Android 8+ (ARM64 / x86-64) | IA-Locale-Studio.apk |
+          | Windows x64 | IA-Locale-Studio.exe |
+          | Linux x64 | IA-Locale-Studio-Linux |
+          
+          Trois fichiers directs, sans ZIP. SHA256SUMS.txt sert à la vérification d'intégrité.
+          
+          ## Mises à jour
+          Dans Claude, ouvrir Paramètres > Mises à jour. La vérification est volontaire et nécessite Internet ; les modèles et les créations restent locaux. Sur Android, installer par-dessus uniquement si le certificat correspond : ne jamais désinstaller pour contourner un refus. Les anciennes signatures debug ne sont pas pérennes.
+          
+          PC : Ollama et ComfyUI à installer séparément. Android : modèle GGUF local à importer. Version expérimentale testée en CI, sans certification de fluidité sur appareil physique.
+          NOTES
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Claude $tag — Windows · Linux · Android" --notes-file /tmp/claude-notes.md
           fi
           gh release upload "$tag" release/IA-Locale-Studio.exe release/IA-Locale-Studio-Linux release/IA-Locale-Studio.apk release/SHA256SUMS.txt --clobber
           gh release view "$tag" --json assets --jq '.assets[].name' | sort > /tmp/published-assets
           printf '%s\n' IA-Locale-Studio.exe IA-Locale-Studio-Linux IA-Locale-Studio.apk SHA256SUMS.txt | sort | diff - /tmp/published-assets
-          gh release edit "$tag" --draft=false
+          gh release edit "$tag" --draft=false --prerelease=false --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$tag"

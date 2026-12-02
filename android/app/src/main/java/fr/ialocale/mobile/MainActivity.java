@@ -853,6 +853,8 @@ public final class MainActivity extends Activity {
         if(busy)return;
         LinearLayout list=column();
         android.app.Dialog dialog=page("Paramètres",false,list);
+        section(list,"Application");
+        option(list,"Mises à jour","Claude "+ReleaseUpdate.current(this),()->{dialog.dismiss();showUpdates();});
         section(list,"Modèles et stockage");
         option(list,"Modèles installés",model==null?"Aucun modèle sélectionné":display(model),()->{dialog.dismiss();models();});
         option(list,"Bibliothèque Hugging Face","Rechercher et télécharger des GGUF",()->{dialog.dismiss();showCatalog();});
@@ -868,6 +870,102 @@ public final class MainActivity extends Activity {
         dialog.getWindow().setLayout(-1,-1);
         dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
         dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
+    }
+
+    private void showUpdates(){
+        if(busy)return;
+        LinearLayout list=column();
+        android.app.Dialog dialog=page("Mises à jour",false,list);
+        section(list,"Version installée");
+        TextView version=label("Claude "+ReleaseUpdate.current(this),22);
+        list.addView(version);
+        section(list,"Dernière version");
+        option(list,"Rechercher une mise à jour","Vérification volontaire sur GitHub",()->{dialog.dismiss();checkForUpdate();});
+        if(ReleaseUpdate.hasStaged(this))option(list,"Installer la mise à jour téléchargée","Signature et empreinte revérifiées",()->{dialog.dismiss();installVerifiedUpdate();});
+        TextView info=MobileChrome.caption(this,"Les modèles et conversations restent sur cet appareil. Internet est nécessaire uniquement pour rechercher et télécharger la mise à jour. Android demande une confirmation système pour installer le nouvel APK.",13);
+        info.setPadding(dp(8),dp(12),dp(8),dp(12));list.addView(info);
+        dialog.show();dialog.getWindow().setLayout(-1,-1);
+        dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
+        dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
+    }
+
+    private void checkForUpdate(){
+        if(busy)return;
+        if(!hasInternetRoute()){state.setText("Connexion requise pour rechercher une mise à jour.");return;}
+        busy=true;cancelled.set(false);refresh();state.setText("Recherche de la dernière version…");
+        worker.execute(()->{
+            try{
+                ReleaseUpdate.Offer offer=ReleaseUpdate.check(this);
+                ui.post(()->{
+                    if(isDestroyed())return;
+                    finishJob(offer.available?"Claude "+offer.version+" disponible.":"Claude est à jour.");
+                    if(cancelled.get()||!foreground)return;
+                    android.app.AlertDialog.Builder d=new android.app.AlertDialog.Builder(this).setTitle(offer.available?"Nouvelle version disponible":"Claude est à jour")
+                        .setMessage(offer.available?"Version "+offer.version+" · "+String.format(java.util.Locale.FRANCE,"%.1f Mo",offer.size/1000000.0)+"\n\nTélécharger et vérifier l’APK sans effacer vos données ?":"Version installée : "+offer.current);
+                    if(offer.available)d.setPositiveButton("Télécharger",(a,b)->downloadUpdate(offer)).setNegativeButton("Plus tard",null);
+                    else d.setPositiveButton("Fermer",null);
+                    d.show();
+                });
+            }catch(Exception e){ui.post(()->finishJob("Mise à jour · "+e.getMessage()));}
+        });
+    }
+
+    private void downloadUpdate(ReleaseUpdate.Offer offer){
+        if(busy)return;
+        busy=true;cancelled.set(false);refresh();state.setText("Téléchargement de Claude "+offer.version+"…");
+        worker.execute(()->{
+            try{
+                long[] last={-1000L};
+                ReleaseUpdate.download(this,offer,cancelled::get,p->{
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if(p<100&&now-last[0]<250)return;
+                    last[0]=now;
+                    ui.post(()->{if(!isDestroyed()&&!cancelled.get())state.setText("Mise à jour · "+p+" %");});
+                });
+                ui.post(()->{
+                    if(isDestroyed())return;
+                    finishJob("APK téléchargé et vérifié.");
+                    if(foreground&&!cancelled.get())new android.app.AlertDialog.Builder(this)
+                        .setTitle("Claude "+offer.version)
+                        .setMessage("Empreinte, identifiant et signature vérifiés. Installer maintenant ?")
+                        .setPositiveButton("Installer",(a,b)->installVerifiedUpdate())
+                        .setNegativeButton("Plus tard",null).show();
+                });
+            }catch(Exception e){
+                ui.post(()->{
+                    if(isDestroyed())return;
+                    finishJob("Mise à jour · "+e.getMessage());
+                    if(foreground&&!cancelled.get())new android.app.AlertDialog.Builder(this)
+                        .setTitle("Mise à jour non installée").setMessage(e.getMessage()).setPositiveButton("Fermer",null).show();
+                });
+            }
+        });
+    }
+
+    private void installVerifiedUpdate(){
+        if(busy)return;
+        busy=true;cancelled.set(false);refresh();state.setText("Vérification de l’APK…");
+        worker.execute(()->{
+            try{
+                String version=ReleaseUpdate.verifyStaged(this);
+                ui.post(()->{
+                    if(isDestroyed())return;
+                    finishJob("Claude "+version+" prêt à installer.");
+                    if(cancelled.get()||!foreground)return;
+                    if(!getPackageManager().canRequestPackageInstalls()){
+                        new android.app.AlertDialog.Builder(this).setTitle("Autoriser l’installation")
+                            .setMessage("Android doit autoriser Claude à installer sa propre mise à jour. Après l’autorisation, revenez dans Paramètres → Mises à jour → Installer la mise à jour téléchargée.")
+                            .setPositiveButton("Ouvrir les réglages Android",(a,b)->{
+                                try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}
+                                catch(Exception e){state.setText("Autorisation indisponible sur cet appareil.");}
+                            }).setNegativeButton("Plus tard",null).show();
+                    }else{
+                        try{startActivity(ReleaseUpdate.installIntent(this));}
+                        catch(Exception e){state.setText("Installateur Android inaccessible.");}
+                    }
+                });
+            }catch(Exception e){ui.post(()->finishJob("Installation bloquée · "+e.getMessage()));}
+        });
     }
 
     private LinearLayout createWelcome(){

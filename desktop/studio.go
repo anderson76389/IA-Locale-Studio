@@ -75,6 +75,9 @@ type Studio struct {
 	obsMu                      sync.Mutex
 	obs                        Report
 	obsAt                      time.Time
+    staged                     stagedUpdate
+    shutdownForUpdate          func()
+    updatePort                 int
 }
 
 func id() string {
@@ -598,7 +601,8 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 		reject(w, 403, "Session invalide")
 		return
 	}
-	switch r.Method + " " + r.URL.Path {
+	if strings.HasPrefix(r.URL.Path,"/api/update/"){s.updateAPI(w,r);return}
+    switch r.Method + " " + r.URL.Path {
 	case "GET /api/history", "POST /api/history/delete":
 		s.historyAPI(w, r)
 	case "POST /api/attachment":
@@ -850,7 +854,12 @@ func launchBrowser(addr string) {
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "--install-launcher":
+		case "--version":
+            fmt.Println(appVersion);return
+        case "--apply-update":
+            if len(os.Args)!=3{os.Exit(1)}
+            if e:=runUpdateHelper(os.Args[2]);e!=nil{fmt.Fprintln(os.Stderr,e);os.Exit(1)};return
+        case "--install-launcher":
 			if err := installLinuxLauncher(); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)
@@ -898,7 +907,17 @@ func main() {
 		launchBrowser(addr)
 	}
 	srv := &http.Server{Handler: http.HandlerFunc(s.serve), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 32 << 10}
-	if e = srv.Serve(l); e != nil {
+	s.updatePort=l.Addr().(*net.TCPAddr).Port
+    shutdownDone:=make(chan struct{})
+    s.shutdownForUpdate=func(){
+        time.Sleep(300*time.Millisecond)
+        ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second);defer cancel()
+        if srv.Shutdown(ctx)!=nil{_ = srv.Close()}
+        close(shutdownDone)
+    }
+    go func(){time.Sleep(10*time.Second);cleanupCompletedUpdates()}()
+    if e = srv.Serve(l); e != nil {
+        if errors.Is(e,http.ErrServerClosed){<-shutdownDone;return}
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}

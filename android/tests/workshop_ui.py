@@ -124,9 +124,14 @@ require_visible(drawer,"Texte","Code","Image","Vidéo","Musique","Nouvelle discu
 capture("03-historique")
 tap(drawer["Paramètres"])
 settings=view()
-require_visible(settings,"Paramètres","Retour","Modèles installés","Bibliothèque Hugging Face")
+require_visible(settings,"Paramètres","Retour","Mises à jour","Modèles installés","Bibliothèque Hugging Face")
 capture("04-parametres")
-tap(settings["Retour"])
+tap(settings["Mises à jour"])
+updates=wait_visible("Mises à jour","Rechercher une mise à jour","Retour")
+assert any(re.fullmatch(r"Claude 0\.2\.\d+",text) for text in updates),updates
+capture("07-mises-a-jour")
+tap(updates["Retour"])
+print("PASS : page de mises à jour accessible hors ligne, version installée affichée")
 tap(view()["Historique"])
 all_workshops = expect_workshop("Texte")
 assert all(name in all_workshops for name in ("Texte","Code","Image","Vidéo","Musique")), "Ateliers masqués sur écran compact"
