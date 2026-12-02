@@ -1,5 +1,6 @@
 """Exercise the published APK's native workshop navigation on a clean emulator."""
 import re
+from pathlib import Path
 import subprocess
 import sys
 import time
@@ -16,8 +17,23 @@ def adb(*args):
 def view():
     adb("shell", "uiautomator", "dump", DUMP)
     root = ET.fromstring(adb("shell", "cat", DUMP))
-    return {node.get("text"): node.attrib for node in root.iter("node")
-            if node.get("package") == PACKAGE and node.get("text")}
+    return {(node.get("text") or node.get("content-desc")): node.attrib for node in root.iter("node")
+            if node.get("package") == PACKAGE and (node.get("text") or node.get("content-desc"))}
+
+
+def capture(name):
+    folder=Path("android-ui-screenshots")
+    folder.mkdir(exist_ok=True)
+    pixels=subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=35)
+    assert pixels.startswith(b"\x89PNG\r\n\x1a\n"), "Screenshot invalid"
+    (folder/(name+".png")).write_bytes(pixels)
+
+
+def require_visible(nodes, *labels):
+    for name in labels:
+        assert name in nodes, f"Missing visible control: {name}"
+        left,top,right,bottom=map(int,re.findall(r"\d+",nodes[name]["bounds"]))
+        assert right>left and bottom>top, f"Empty bounds: {name}"
 
 
 def expect_workshop(active):
@@ -55,17 +71,30 @@ launch = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
 assert "Status: ok" in launch, launch
 first = view()
 assert "Claude" in first, "Le nom fixe Claude est absent"
+require_visible(first,"Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
+capture("01-chat-compact")
 tap(first["Choisir un modèle ▾"])
-assert "Importer un modèle GGUF" in view()
+sheet=view()
+require_visible(sheet,"Importer un modèle GGUF","Bibliothèque Hugging Face","Tester hors ligne")
+capture("02-modele")
 adb("shell","input","keyevent","4")
-tap(view()["☰"])
+tap(view()["Historique"])
+drawer=view()
+require_visible(drawer,"Texte","Code","Image","Vidéo","Musique","Nouvelle discussion","Paramètres")
+capture("03-historique")
+tap(drawer["Paramètres"])
+settings=view()
+require_visible(settings,"Paramètres","Retour","Modèles installés","Bibliothèque Hugging Face")
+capture("04-parametres")
+tap(settings["Retour"])
+tap(view()["Historique"])
 all_workshops = expect_workshop("Texte")
 assert all(name in all_workshops for name in ("Texte","Code","Image","Vidéo","Musique")), "Ateliers masqués sur écran compact"
 tap(all_workshops["Code"])
 assert "Claude" in view(), "Le nom a disparu après changement d'atelier"
-tap(view()["☰"])
+tap(view()["Historique"])
 tap(expect_workshop("Code")["Texte"])
-tap(view()["☰"])
+tap(view()["Historique"])
 expect_workshop("Texte")
 adb("shell", "input", "keyevent", "4")
 print("PASS : installation, démarrage et sélection native Texte → Code → Texte")
@@ -80,6 +109,8 @@ def private(*args):
 tap(view()["Choisir un modèle ▾"])
 tap(view()["Bibliothèque Hugging Face"])
 catalog = view()
+require_visible(catalog,"Bibliothèque Hugging Face","Rechercher","SmolLM2-135M-Instruct")
+capture("05-bibliotheque")
 tap(next(node for text, node in catalog.items() if "SmolLM2-135M" in text))
 confirm_dialog("Télécharger")
 until = time.monotonic() + 300
@@ -93,8 +124,11 @@ else:
 print("PASS : téléchargement, vérification et sélection du GGUF dans le catalogue", flush=True)
 adb("shell","wm","size","1080x2400")
 adb("shell","wm","density","320")
+time.sleep(2)
+require_visible(view(),"Claude","Historique","Générer localement")
+capture("06-chat-grand-ecran")
 for category, ext in [("Image","png"),("Vidéo","mp4"),("Musique","wav")]:
-    tap(view()["☰"])
+    tap(view()["Historique"])
     tap(view()[category])
     nodes=view()
     model_button=next(node for node in nodes.values() if node.get("content-desc")=="Modèles locaux")
@@ -121,9 +155,9 @@ for category, ext in [("Image","png"),("Vidéo","mp4"),("Musique","wav")]:
     print("PASS génération GGUF réelle",category,len(content),"octets",flush=True)
 
 # Reopen the generated music from a filtered history after starting a fresh chat.
-tap(view()["☰"])
+tap(view()["Historique"])
 tap(view()["Nouvelle discussion"])
-tap(view()["☰"])
+tap(view()["Historique"])
 search = view()["Rechercher une discussion"]
 tap(search)
 adb("shell", "input", "text", "introuvable")
@@ -135,7 +169,7 @@ print("PASS : recherche, nouvelle discussion et reprise de la création")
 
 
 def open_workshop(name):
-    tap(view()["☰"])
+    tap(view()["Historique"])
     tap(view()[name])
 
 
@@ -149,14 +183,14 @@ def enter_prompt(text):
 
 def generate_reply(question):
     enter_prompt(question)
-    tap(view()["↑"])
+    tap(view()["Générer localement"])
     until = time.monotonic() + 300
     while time.monotonic() < until:
         nodes = view()
         # The response follows the bottom of the chat; long replies can
         # move the question above the viewport. The history test below
         # verifies the actual saved question and reopens the discussion.
-        if "Arrêter" not in nodes and "↑" in nodes:
+        if "Arrêter" not in nodes and "Générer localement" in nodes:
             if any(node.get("class") == "android.widget.EditText" and text != question
                    for text, node in nodes.items()):
                 return
@@ -167,7 +201,7 @@ def generate_reply(question):
 for category, question in [("Texte", "Reply with OK"), ("Code", "Print 42 in Python")]:
     open_workshop(category)
     generate_reply(question)
-    tap(view()["☰"])
+    tap(view()["Historique"])
     nodes = expect_workshop(category)
     tap(nodes[question])
     assert question in view()
@@ -198,7 +232,7 @@ restored = view()
 assert "Brouillon mobile" in restored and "Print 42 in Python" in restored, restored
 print("PASS : discussion et brouillon restaurés après arrêt du processus")
 
-tap(view()["☰"])
+tap(view()["Historique"])
 item = view()["Print 42 in Python"]
 left, top, right, bottom = map(int, re.findall(r"\d+", item["bounds"]))
 x, y = str((left + right) // 2), str((top + bottom) // 2)

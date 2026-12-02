@@ -114,6 +114,14 @@ jobs:
           target: google_apis
           disable-animations: true
           script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk
+      - name: Conserver les captures réelles de l’interface
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Claude-Android-interface
+          path: android-ui-screenshots/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: IA-Locale-Studio-Android-preview

@@ -6,3 +6,7 @@ Compilation : Android SDK 35, NDK 27.2.12479018, CMake 3.22.1, JDK 17, Gradle 8.
 ## Fluidité et mémoire
 
 Les réponses Texte/Code sont transmises progressivement en UTF-8. L'interface regroupe les mises à jour toutes les 80 ms et respecte le défilement manuel. L'historique recycle ses lignes et les nouvelles réponses s'ajoutent sans reconstruire la conversation. Le cache conserve au plus un modèle GGUF de 1 Gio si la mémoire disponible laisse une marge suffisante ; il est libéré après 30 secondes d'inactivité, en arrière-plan, sous pression mémoire ou lors d'un changement de modèle. Le contexte d'inférence reste libéré à chaque réponse. Les tests de CI rapportent les mesures de l'émulateur ; elles ne certifient pas les performances sur un téléphone physique.
+
+## Interface mobile
+
+Refonte native indépendante à partir des principes visuels d’Agora (captures F-Droid, disposition du tiroir et de la barre de saisie) : fond graphite, accent lavande, en-tête arrondi, conversations sobres, cinq ateliers dans le tiroir, panneau de modèles et pages de réglages/bibliothèque dédiées. Aucun code ni actif d’Agora n’est embarqué. Le logo Claude, le package Android, les moteurs et les données locales ne changent pas. Les tests Android capturent l’écran de conversation, le tiroir, le sélecteur, les réglages et la bibliothèque sur un émulateur en portrait, puis une largeur supérieure. Les captures sont publiées comme artefact Actions séparé, pas comme fichiers de Releases.

@@ -488,16 +488,23 @@ public final class MainActivity extends Activity {
         return layout;
     }
 
-    private void showCatalog() {
-        ModelCatalog[] entries = ModelCatalog.MODELS;
-        String[] labels = new String[entries.length];
-        for (int i = 0; i < entries.length; i++) labels[i] = entries[i].usage + "\n" + entries[i].label();
-        new android.app.AlertDialog.Builder(this).setTitle("Bibliothèque Hugging Face")
-            .setNeutralButton("Rechercher", (dialog, which) -> searchCatalog())
-            .setItems(labels, (dialog, index) -> {
-                ModelCatalog entry = entries[index];
-                confirmModel(entry);
-            }).setNegativeButton("Fermer", null).show();
+    private void showCatalog(){
+        if(busy)return;
+        LinearLayout list=column();
+        android.app.Dialog dialog=page("Bibliothèque Hugging Face",false,list);
+        Button search=button("Rechercher",v->{dialog.dismiss();searchCatalog();});
+        MobileChrome.configure(search,MobileChrome.PRIMARY,MobileChrome.ON_PRIMARY,26);
+        list.addView(search,new LinearLayout.LayoutParams(-1,dp(50)));
+        section(list,"Modèles pour commencer");
+        for(ModelCatalog entry:ModelCatalog.MODELS){
+            option(list,entry.name,entry.usage+" · "+(entry.bytes>>20)+" Mio",()->{dialog.dismiss();confirmModel(entry);});
+        }
+        TextView info=MobileChrome.caption(this,"Internet est nécessaire pour télécharger un modèle. Après installation, les calculs restent sur le téléphone.",13);
+        info.setPadding(dp(6),dp(10),dp(6),dp(10));list.addView(info);
+        dialog.show();
+        dialog.getWindow().setLayout(-1,-1);
+        dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
+        dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
     }
 
     private void confirmModel(ModelCatalog entry) {
@@ -633,9 +640,7 @@ public final class MainActivity extends Activity {
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.addView(content);
-        if(bottom){
-            shell.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
-        }else shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         dialog.setContentView(shell);
         android.view.Window w=dialog.getWindow();
         w.setBackgroundDrawableResource(android.R.color.transparent);
