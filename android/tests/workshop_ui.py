@@ -162,6 +162,19 @@ l,t,r,b=map(int,re.findall(r"\d+",first["Nouvelle discussion"]["bounds"]))
 assert r>=width*.90,first
 l,t,r,b=map(int,re.findall(r"\d+",first["Générer localement"]["bounds"]))
 assert r>=width*.88 and b>height*.80 and b<=height,first
+# A short horizontal drag must visibly move the current content, then
+# return to the same section without committing a navigation.
+adb("logcat","-c")
+density=int(re.findall(r"\d+",adb("shell","wm","density"))[-1])
+distance=round(45*density/160)
+x=int(width*.70);y=int(height*.35)
+adb("shell","input","swipe",str(x),str(y),str(x-distance),str(y),"380")
+wait_visible("Texte","Comment puis-je t’aider ?")
+assert "Code" not in view()
+gesture_log=adb("logcat","-d","-s","ClaudeUI:D")
+assert re.search(r"touch-drag workshop translation=-[1-9]\d*",gesture_log),gesture_log
+assert "touch-drag cancelled" in gesture_log,gesture_log
+print("PASS: short tactile displacement and rollback without changing the workshop",flush=True)
 put_draft("Brouillon Texte")
 swipe_across(-1)
 wait_visible("Code","Qu'allons-nous coder ?")
@@ -196,7 +209,16 @@ capture("16-tiroir-horizontal")
 adb("shell","input","swipe",str(int(width*.57)),str(int(height*.60)),str(int(width*.13)),str(int(height*.60)),"280")
 wait_visible("Claude","Historique","Générer localement")
 assert "Conversations" not in view()
-print("PASS: horizontal gestures through five workshops, preserved independent drafts, vertical scroll and history drawer",flush=True)
+gesture_log=adb("logcat","-d","-s","ClaudeUI:D")
+assert re.search(r"touch-drag drawer-open offset=[1-9]\d* width=[1-9]\d*",gesture_log),gesture_log
+assert re.search(r"touch-drag drawer-close translation=-[1-9]\d*",gesture_log),gesture_log
+# System back also closes the same existing panel, without exiting Claude.
+tap(view()["Historique"])
+wait_visible("Conversations","Paramètres")
+adb("shell","input","keyevent","4")
+wait_visible("Claude","Historique","Générer localement")
+assert "Conversations" not in view()
+print("PASS: finger-tracked drawer open/close, cancellation, system back, preserved independent drafts and vertical scroll",flush=True)
 
 tap(view()["Joindre un document, une image ou un audio"])
 menu=wait_visible("Ajouter à la discussion","Appareil photo","Photos","Fichiers","Audio et vidéo","Coller du texte")

@@ -103,8 +103,9 @@ public final class MainActivity extends Activity {
     private android.animation.ValueAnimator drawerMotion;
     private float drawerOffset,drawerDragOrigin;
     private int drawerWidth;
-    private boolean chatDragToHistory;
+    private boolean chatDragToHistory,chatDragLogged,drawerDragLogged;
     private String chatDragDestination;
+    private android.window.OnBackInvokedCallback drawerBackCallback;
     private String workshop="Texte";
     private final java.util.Map<String,String> inactiveThreads=new java.util.HashMap<>();
     private final java.util.Map<String,String> inactiveDrafts=new java.util.HashMap<>();
@@ -438,6 +439,10 @@ public final class MainActivity extends Activity {
         hideKeyboard();
         if(drawerCleanup!=null){drawerCleanup.run();drawerCleanup=null;}
         drawer=null;drawerOffset=0;
+        if(android.os.Build.VERSION.SDK_INT>=33&&drawerBackCallback!=null){
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(drawerBackCallback);
+            drawerBackCallback=null;
+        }
         activitySurface.removeView(panel);
         if(drawerScrim!=null){activitySurface.removeView(drawerScrim);drawerScrim=null;}
         tabs.clear();
@@ -504,8 +509,15 @@ public final class MainActivity extends Activity {
         searchParams.setMargins(0,dp(10),0,dp(8));
         panel.addView(search, searchParams);
         panel.gestures((x,y)->!busy&&!SwipeNavigation.contains(search,x,y),new SwipeNavigation.Drag(){
-            public void begin(int direction,float startX){stopDrawerMotion();drawerDragOrigin=drawerOffset;}
-            public void move(float dx){if(drawer==panel)moveDrawer(drawerDragOrigin+Math.min(0,dx));}
+            public void begin(int direction,float startX){stopDrawerMotion();drawerDragOrigin=drawerOffset;drawerDragLogged=false;}
+            public void move(float dx){
+                if(drawer!=panel)return;
+                moveDrawer(drawerDragOrigin+Math.min(0,dx));
+                if(!drawerDragLogged&&drawer.getTranslationX()<-dp(4)){
+                    drawerDragLogged=true;
+                    android.util.Log.d("ClaudeUI","touch-drag drawer-close translation="+Math.round(drawer.getTranslationX()));
+                }
+            }
             public void end(float dx,boolean commit){if(drawer==panel)settleHistory(!(commit&&dx<0));}
         });
         Button freshChat=button("Nouvelle discussion",v->{newConversation();closeHistoryNow();});
@@ -634,6 +646,10 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams bounds=new FrameLayout.LayoutParams(drawerWidth,-1,android.view.Gravity.LEFT|android.view.Gravity.TOP);
         activitySurface.addView(panel,bounds);
         chatSurface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if(android.os.Build.VERSION.SDK_INT>=33){
+            drawerBackCallback=()->settleHistory(false);
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,drawerBackCallback);
+        }
         moveDrawer(0);
     }
 
@@ -730,15 +746,27 @@ public final class MainActivity extends Activity {
                     chatScroll.animate().cancel();chatScroll.setAlpha(1f);chatScroll.setTranslationX(0f);
                     fingerOnChat=false;scrollEpoch++;clearFollow();
                     chatDragToHistory=direction>0&&(startX<dp(64)||"Texte".equals(workshop));
+                    chatDragLogged=false;
                     chatDragDestination=chatDragToHistory?null:SwipeNavigation.neighbor(workshop,direction);
                     if(chatDragToHistory)buildHistory();
                 }
                 public void move(float dx){
-                    if(chatDragToHistory){moveDrawer(Math.max(0,dx));return;}
+                    if(chatDragToHistory){
+                        moveDrawer(Math.max(0,dx));
+                        if(!chatDragLogged&&drawer!=null&&drawerOffset>0&&drawerOffset<drawerWidth){
+                            chatDragLogged=true;
+                            android.util.Log.d("ClaudeUI","touch-drag drawer-open offset="+Math.round(drawerOffset)+" width="+drawerWidth);
+                        }
+                        return;
+                    }
                     if(chatDragDestination==null)return;
                     int direction=Integer.compare(SwipeNavigation.index(workshop),SwipeNavigation.index(chatDragDestination));
                     float displacement=direction==0?dx*.16f:direction*Math.max(0,dx*direction);
                     chatScroll.setTranslationX(Math.max(-chatScroll.getWidth(),Math.min(chatScroll.getWidth(),displacement)));
+                    if(!chatDragLogged&&Math.abs(chatScroll.getTranslationX())>dp(4)){
+                        chatDragLogged=true;
+                        android.util.Log.d("ClaudeUI","touch-drag workshop translation="+Math.round(chatScroll.getTranslationX()));
+                    }
                 }
                 public void end(float dx,boolean commit){
                     if(chatDragToHistory){
@@ -747,6 +775,7 @@ public final class MainActivity extends Activity {
                         float remaining=Math.max(0,chatScroll.getWidth()-Math.abs(chatScroll.getTranslationX()));
                         select(chatDragDestination,remaining);
                     }else restoreChatPosition();
+                    if(!commit)android.util.Log.d("ClaudeUI","touch-drag cancelled");
                     chatDragToHistory=false;chatDragDestination=null;
                 }
             });
