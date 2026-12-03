@@ -607,6 +607,12 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !authenticated {
+		// Consume a small, declared body before rejecting it. Otherwise a
+		// Windows TCP connection can reset before the client receives its 403.
+		// Never parse or execute an unauthenticated request, and bound the read.
+		if r.ContentLength > 0 && r.ContentLength <= 64<<10 {
+			_, _ = io.CopyN(io.Discard, r.Body, r.ContentLength)
+		}
 		reject(w, 403, "Session invalide")
 		return
 	}
