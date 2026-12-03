@@ -98,6 +98,9 @@ public final class MainActivity extends Activity {
     private LinearLayout emptyState;
     private android.app.Dialog drawer;
     private String workshop="Texte";
+    private final java.util.Map<String,String> inactiveThreads=new java.util.HashMap<>();
+    private final java.util.Map<String,String> inactiveDrafts=new java.util.HashMap<>();
+    private boolean returningPage;
     private final java.util.Map<String,Button> tabs=new java.util.LinkedHashMap<>();
     private File currentMedia,exporting;
     private ImageView imagePreview;
@@ -395,7 +398,7 @@ public final class MainActivity extends Activity {
     private void history() {
         if (busy) return;
         drawer = new android.app.Dialog(this);
-        LinearLayout panel = column();
+        SwipeNavigation.Surface panel = new SwipeNavigation.Surface(this);
         GradientDrawable drawerSurface=MobileChrome.round(this,24,MobileChrome.SURFACE);
         drawerSurface.setCornerRadii(new float[]{0,0,dp(24),dp(24),dp(24),dp(24),0,0});
         panel.setBackground(drawerSurface);
@@ -416,6 +419,9 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1,-2);
         searchParams.setMargins(0,dp(10),0,dp(8));
         panel.addView(search, searchParams);
+        panel.gestures((x,y)->!busy&&!SwipeNavigation.contains(search,x,y),(direction,x)->{
+            if(direction<0&&drawer!=null&&drawer.isShowing())drawer.dismiss();
+        });
         Button freshChat=button("Nouvelle discussion",v->{newConversation();drawer.dismiss();});
         MobileChrome.configure(freshChat,MobileChrome.PRIMARY,MobileChrome.ON_PRIMARY,26);
         panel.addView(freshChat,new LinearLayout.LayoutParams(-1,dp(50)));
@@ -537,6 +543,7 @@ public final class MainActivity extends Activity {
         android.view.Window window = drawer.getWindow();
         window.setBackgroundDrawableResource(android.R.color.transparent);
         window.setGravity(android.view.Gravity.START);
+        window.setWindowAnimations(R.style.ClaudeDrawerMotion);
         window.setLayout(Math.min(dp(380), getResources().getDisplayMetrics().widthPixels - dp(32)), -1);
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -561,13 +568,9 @@ public final class MainActivity extends Activity {
         personal=new Personalization(this);
         try{System.loadLibrary("ialocale");nativeReady=true;}catch(LinkageError e){nativeReady=false;}
         conversations=new Conversations(this);String previous=getPreferences(0).getString("model","");if(!previous.isEmpty()){File f=new File(getFilesDir(),"models/"+new File(previous).getName());if(f.isFile()) model=f;}
-        LinearLayout screen = column();
-        getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
-        getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
-        getWindow().getDecorView().setSystemUiVisibility(MobileChrome.light?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR):0);
+        SwipeNavigation.Surface screen = new SwipeNavigation.Surface(this);
         screen.setBackgroundColor(MobileChrome.BACKGROUND);
-        screen.setPadding(dp(12),dp(8),dp(12),dp(8));
-        screen.setFitsSystemWindows(true);
+        MobileInsets.install(getWindow(),screen,0,dp(2),0,dp(2));
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout header = new LinearLayout(this);
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -600,13 +603,14 @@ public final class MainActivity extends Activity {
         });
         fresh.setContentDescription("Nouvelle discussion");
         header.addView(fresh, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        screen.addView(header,new LinearLayout.LayoutParams(-1,dp(56)));
+        LinearLayout.LayoutParams headerParams=new LinearLayout.LayoutParams(-1,dp(56));
+        headerParams.setMargins(dp(4),0,dp(4),0);screen.addView(header,headerParams);
         header.setPadding(dp(4),0,dp(4),0);
         header.setBackground(MobileChrome.round(this,30,MobileChrome.SURFACE));
         installedVersion=ReleaseUpdate.current(this);
         updateBanner=new UpdateBanner(this,this::bannerAction,this::dismissUpdateBanner);
         LinearLayout.LayoutParams bannerParams=new LinearLayout.LayoutParams(-1,-2);
-        bannerParams.setMargins(0,dp(8),0,0);
+        bannerParams.setMargins(dp(6),dp(6),dp(6),0);
         screen.addView(updateBanner,bannerParams);
         modelLabel = label("", 14);
         modelLabel.setGravity(android.view.Gravity.CENTER);
@@ -620,6 +624,14 @@ public final class MainActivity extends Activity {
         modelLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         ScrollView scroll = new ScrollView(this);
         chatScroll=scroll;
+        scroll.setVerticalScrollBarEnabled(false);
+        screen.gestures((x,y)->!busy&&!loadingConversation&&SwipeNavigation.contains(chatScroll,x,y)&&!SwipeNavigation.contains(videoPreview,x,y),
+            (direction,x)->{
+                if(busy||loadingConversation)return;
+                if(direction>0&&(x<dp(64)||"Texte".equals(workshop))){history();return;}
+                String next=SwipeNavigation.neighbor(workshop,direction);
+                if(!workshop.equals(next))select(next);
+            });
         scroll.setOnTouchListener((v,event)->{
             int action=event.getActionMasked();
             if(action==android.view.MotionEvent.ACTION_DOWN){
@@ -631,7 +643,7 @@ public final class MainActivity extends Activity {
         });
         scroll.setFillViewport(true);
         LinearLayout root = column();
-        root.setPadding(dp(6),dp(12),dp(6),dp(12));
+        root.setPadding(dp(12),dp(10),dp(12),dp(10));
         scroll.addView(root);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         connection = label("", 11);
@@ -711,7 +723,7 @@ public final class MainActivity extends Activity {
         composer.addView(actions);
         composer.addView(connection,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1,-2);
-        composerParams.setMargins(0,dp(6),0,0);
+        composerParams.setMargins(dp(6),dp(4),dp(6),0);
         screen.addView(composer, composerParams);
         screen.setFocusableInTouchMode(true);
         screen.requestFocus();
@@ -721,7 +733,16 @@ public final class MainActivity extends Activity {
         saveMedia=button("Exporter la création",v->export());root.addView(saveMedia);
         setContentView(screen);
         preview(null);
-        select(savedState == null ? "Texte" : savedState.getString("workshop", "Texte"));
+        if(savedState!=null){
+            String restored=savedState.getString("workshop","Texte");
+            if(SwipeNavigation.index(restored)>=0)workshop=restored;
+            for(String name:SwipeNavigation.WORKSHOPS){
+                if(name.equals(workshop))continue;
+                if(savedState.containsKey("workshop-thread-"+name))inactiveThreads.put(name,savedState.getString("workshop-thread-"+name));
+                if(savedState.containsKey("workshop-draft-"+name))inactiveDrafts.put(name,savedState.getString("workshop-draft-"+name,""));
+            }
+        }
+        select(workshop);
         if (savedState != null) {
             thread = savedState.getString("thread");
             if (thread != null) {
@@ -748,6 +769,11 @@ public final class MainActivity extends Activity {
         state.putString("draft", prompt.getText().subSequence(0, Math.min(prompt.length(), 6000)).toString());
         state.putBoolean("exporting", exporting != null);
         state.putBoolean("reopen-appearance",reopenAppearance);
+        for(String name:SwipeNavigation.WORKSHOPS){
+            if(name.equals(workshop))continue;
+            if(inactiveThreads.containsKey(name))state.putString("workshop-thread-"+name,inactiveThreads.get(name));
+            if(inactiveDrafts.containsKey(name))state.putString("workshop-draft-"+name,inactiveDrafts.get(name));
+        }
     }
     private Button speechAction;
 
@@ -911,7 +937,8 @@ public final class MainActivity extends Activity {
     }
 
     private android.app.Dialog page(String title,boolean bottom,LinearLayout content,Runnable back){
-        android.app.Dialog dialog=new android.app.Dialog(this);
+        int theme="light".equals(chosenTheme)?R.style.ClaudeLightTheme:"oled".equals(chosenTheme)?R.style.ClaudeOledTheme:R.style.ClaudeTheme;
+        android.app.Dialog dialog=bottom?new android.app.Dialog(this):new android.app.Dialog(this,theme);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout shell=column();
         shell.setPadding(dp(16),dp(10),dp(16),dp(14));
@@ -924,7 +951,10 @@ public final class MainActivity extends Activity {
             TextView heading=label(title,22);heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             heading.setPadding(dp(6),dp(5),dp(6),dp(10));shell.addView(heading);
         }else{
-            Runnable goBack=()->{dialog.dismiss();if(back!=null)back.run();};
+            Runnable goBack=()->{
+                dialog.dismiss();
+                if(back!=null){returningPage=true;try{back.run();}finally{returningPage=false;}}
+            };
             LinearLayout toolbar=new LinearLayout(this);toolbar.setGravity(android.view.Gravity.CENTER_VERTICAL);
             toolbar.setBackground(MobileChrome.round(this,28,MobileChrome.SURFACE));
             toolbar.setPadding(dp(4),0,dp(12),0);
@@ -948,14 +978,15 @@ public final class MainActivity extends Activity {
         w.setBackgroundDrawableResource(android.R.color.transparent);
         w.setGravity(bottom?android.view.Gravity.BOTTOM:android.view.Gravity.FILL);
         w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if(!bottom){
+            w.setWindowAnimations(returningPage?R.style.ClaudeReturnMotion:R.style.ClaudePageMotion);
+            MobileInsets.install(w,shell,dp(8),dp(4),dp(8),dp(6));
+        }
         return dialog;
     }
 
     private void showFullPage(android.app.Dialog dialog){
         dialog.show();dialog.getWindow().setLayout(-1,-1);
-        dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
-        dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
-        dialog.getWindow().getDecorView().setSystemUiVisibility(MobileChrome.light?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR):0);
     }
 
     private void showModelMenu(){
@@ -1612,7 +1643,7 @@ public final class MainActivity extends Activity {
         LinearLayout container=column();
         container.setPadding(dp(4),dp(4),dp(4),dp(4));
         container.setBackgroundColor(Color.TRANSPARENT);
-        String[] names={"Texte","Code","Image","Vidéo","Musique"};
+        String[] names=SwipeNavigation.WORKSHOPS;
         for(int start=0;start<names.length;start+=3){
             LinearLayout bar=new LinearLayout(this);
             bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1632,7 +1663,7 @@ public final class MainActivity extends Activity {
     }
 
     private Button workshopButton(String title, int highlight, int base) {
-        Button tab = button(title, view -> { select(title); drawer.dismiss(); });
+        Button tab = button(title, view -> { if(!busy&&!loadingConversation){select(title);if(drawer!=null)drawer.dismiss();} });
         tab.setMinHeight(dp(48));
         tab.setMinimumHeight(dp(48));
         tab.setPadding(dp(8), dp(7), dp(8), dp(7));
@@ -1656,9 +1687,25 @@ public final class MainActivity extends Activity {
     }
 
     private void select(String selected) {
+        if(SwipeNavigation.index(selected)<0)return;
         boolean changed=!workshop.equals(selected);
-        if(changed)newConversation();
+        int direction=Integer.compare(SwipeNavigation.index(selected),SwipeNavigation.index(workshop));
+        if(changed){
+            if(busy)return;
+            inactiveThreads.put(workshop,thread);
+            inactiveDrafts.put(workshop,prompt.getText().toString());
+            newConversation();
+        }
         workshop=selected;code=selected.equals("Code");
+        if(changed){
+            thread=inactiveThreads.remove(selected);
+            String draft=inactiveDrafts.remove(selected);
+            if(draft!=null){prompt.setText(draft);prompt.setSelection(prompt.length());}
+            if(thread!=null){
+                renderMessages();
+                if(media()){File file=new File(creation(thread),"creation."+MediaWorkshop.extension(workshop));if(file.isFile())preview(file);}
+            }
+        }
         for(java.util.Map.Entry<String,Button> tab:tabs.entrySet()){
             tab.getValue().setSelected(selected.equals(tab.getKey()));tab.getValue().setEnabled(!busy);
         }
@@ -1666,12 +1713,13 @@ public final class MainActivity extends Activity {
         prompt.setHint(hint);
         if (thread == null) conversationTitle.setText(workshop);
         updateWelcome();
-        if(changed&&emptyState.getVisibility()==View.VISIBLE){
-            emptyState.animate().cancel();
-            emptyState.setAlpha(1f);
+        if(changed&&chatScroll!=null){
+            chatScroll.animate().cancel();chatScroll.setAlpha(1f);chatScroll.setTranslationX(0);
             if(android.animation.ValueAnimator.areAnimatorsEnabled()){
-                emptyState.setAlpha(.72f);
-                emptyState.animate().alpha(1f).setDuration(150).start();
+                chatScroll.setTranslationX(direction*Math.min(dp(116),chatScroll.getWidth()*.30f));
+                chatScroll.setAlpha(.78f);
+                chatScroll.animate().translationX(0).alpha(1f).setDuration(210)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
             }
         }
     }

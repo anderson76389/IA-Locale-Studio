@@ -58,4 +58,7 @@
         <item name="android:colorBackground">#121217</item>
         <item name="android:windowBackground">@drawable/claude_dialog_oled</item>
     </style>
+    <style name="ClaudeDrawerMotion"><item name="android:windowEnterAnimation">@anim/claude_enter_left</item><item name="android:windowExitAnimation">@anim/claude_exit_left</item></style>
+    <style name="ClaudePageMotion"><item name="android:windowEnterAnimation">@anim/claude_enter_right</item><item name="android:windowExitAnimation">@anim/claude_exit_right</item></style>
+    <style name="ClaudeReturnMotion"><item name="android:windowEnterAnimation">@anim/claude_enter_left</item><item name="android:windowExitAnimation">@anim/claude_exit_right</item></style>
 </resources>
