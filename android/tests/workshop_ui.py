@@ -105,13 +105,42 @@ def confirm_dialog(label):
     raise AssertionError(f"Confirmation {label} introuvable : {list(nodes)}")
 
 
+# Preserve diagnostic evidence even for a failure on the first frame.
+# UI automation must wait for the real content, not only ActivityManager's
+# launch acknowledgement (which may precede the splash-screen exit).
+def report_failure(exc_type,exc_value,tb):
+    try:
+        capture("00-echec")
+    except Exception as capture_error:
+        print("Screenshot unavailable:",capture_error,flush=True)
+    for name,args in [
+        ("crash",("logcat","-b","crash","-d")),
+        ("activity",("shell","dumpsys","activity","activities")),
+        ("ui",("logcat","-d","-s","ClaudeUI:D","AndroidRuntime:E")),
+    ]:
+        try:
+            content=adb(*args)
+            (METRICS/(name+"-failure.txt")).write_text(content,encoding="utf-8")
+            print("DIAGNOSTIC",name,content[-12000:],flush=True)
+        except Exception as diagnostic_error:
+            print("Diagnostic unavailable:",name,diagnostic_error,flush=True)
+    try:
+        print("DIAGNOSTIC visible nodes:",view(),flush=True)
+    except Exception:
+        pass
+    sys.__excepthook__(exc_type,exc_value,tb)
+
+sys.excepthook=report_failure
 adb("install", sys.argv[1])
+adb("logcat","-c")
 launch = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{PACKAGE}/.MainActivity")
 assert "Status: ok" in launch, launch
-first = view()
-assert "Claude" in first, "Le nom fixe Claude est absent"
-require_visible(first,"Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
+print("Activity start:",launch,flush=True)
+first=wait_visible("Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement",timeout=45)
+require_visible(first,"Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
+capture("00-demarrage")
+print("PASS: cold launch and all native chat controls visible",flush=True)
 # Only actual offers occupy the home screen. The current build is
 # newer than the last published release during CI.
 assert "Vérifier les mises à jour" not in first,first

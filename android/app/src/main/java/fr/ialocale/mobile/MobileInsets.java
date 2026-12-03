@@ -32,6 +32,13 @@ final class MobileInsets {
             if(MobileChrome.light)flags|=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             w.getDecorView().setSystemUiVisibility(flags);
         }
+        apply(root,left,top,right,bottom);
+    }
+
+    /** Apply safe padding without reconfiguring the host window. In
+     * particular, opening a drawer during a touch must not change its
+     * window attributes or interrupt the active input stream. */
+    static void apply(View root,int left,int top,int right,int bottom){
         root.setFitsSystemWindows(false);
         root.setPadding(left,top,right,bottom);
         root.setOnApplyWindowInsetsListener((v,insets)->{
@@ -43,7 +50,9 @@ final class MobileInsets {
                 l=insets.getSystemWindowInsetLeft();t=insets.getSystemWindowInsetTop();
                 r=insets.getSystemWindowInsetRight();b=insets.getSystemWindowInsetBottom();
             }
-            v.setPadding(left+l,top+t,right+r,bottom+b);
+            int pl=left+l,pt=top+t,pr=right+r,pb=bottom+b;
+            if(v.getPaddingLeft()!=pl||v.getPaddingTop()!=pt||v.getPaddingRight()!=pr||v.getPaddingBottom()!=pb)
+                v.setPadding(pl,pt,pr,pb);
             return insets;
         });
         root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){

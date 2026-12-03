@@ -491,7 +491,7 @@ public final class MainActivity extends Activity {
         GradientDrawable drawerSurface=MobileChrome.round(this,24,MobileChrome.SURFACE);
         drawerSurface.setCornerRadii(new float[]{0,0,dp(24),dp(24),dp(24),dp(24),0,0});
         panel.setBackground(drawerSurface);
-        MobileInsets.install(getWindow(),panel,dp(16),dp(20),dp(16),dp(16));
+        MobileInsets.apply(panel,dp(16),dp(20),dp(16),dp(16));
         panel.setFocusableInTouchMode(true);
         TextView drawerTitle = label("Conversations", 27);
         drawerTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -685,7 +685,7 @@ public final class MainActivity extends Activity {
             }
         });
         screen.setBackgroundColor(MobileChrome.BACKGROUND);
-        MobileInsets.install(getWindow(),screen,0,dp(2),0,dp(2));
+        screen.setPadding(0,dp(2),0,dp(2));
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout header = new LinearLayout(this);
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -874,6 +874,8 @@ public final class MainActivity extends Activity {
         playMedia=button("Lire la création",v->play());root.addView(playMedia);
         saveMedia=button("Exporter la création",v->export());root.addView(saveMedia);
         setContentView(activitySurface);
+        // Configure system bars after the actual content view exists.
+        MobileInsets.install(getWindow(),screen,0,dp(2),0,dp(2));
         preview(null);
         if(savedState!=null){
             String restored=savedState.getString("workshop","Texte");
@@ -902,6 +904,7 @@ public final class MainActivity extends Activity {
         }
         refresh();
         refreshNetwork();
+        android.util.Log.d("ClaudeUI","native chat initialized");
         if(savedState!=null&&savedState.getBoolean("reopen-appearance"))ui.post(()->{if(!isDestroyed())showAppearanceSettings();});
     }
 
