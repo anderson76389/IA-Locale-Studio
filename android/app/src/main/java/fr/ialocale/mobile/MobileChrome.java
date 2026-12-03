@@ -147,6 +147,18 @@ final class MobileChrome {
                     line(canvas,5,12,20,12);poly(canvas,12,5,5,12,12,19);break;
                 case "send":
                     line(canvas,12,20,12,4);poly(canvas,5,11,12,4,19,11);break;
+                case "add-file":
+                    canvas.drawCircle(12,12,9,p);line(canvas,12,7,12,17);line(canvas,7,12,17,12);break;
+                case "camera":
+                    poly(canvas,3,7,7,7,9,4,15,4,17,7,21,7,21,20,3,20,3,7);
+                    canvas.drawCircle(12,13,4,p);break;
+                case "photo":
+                    canvas.drawRoundRect(3,3,21,21,3,3,p);canvas.drawCircle(8,8,2,p);poly(canvas,4,18,10,12,13,15,17,10,21,15);break;
+                case "video":
+                    canvas.drawRoundRect(3,5,16,19,3,3,p);poly(canvas,16,10,21,7,21,17,16,14);break;
+                case "music":
+                    line(canvas,10,18,10,5);poly(canvas,10,5,20,3,20,15);
+                    canvas.drawOval(4,16,10,21,p);canvas.drawOval(14,13,20,18,p);break;
                 case "attach":
                     Path path=new Path();
                     path.moveTo(8,13);path.lineTo(15,6);path.cubicTo(19,2,23,7,19,11);

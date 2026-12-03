@@ -101,6 +101,9 @@ public final class MainActivity extends Activity {
     private final java.util.Map<String,String> inactiveThreads=new java.util.HashMap<>();
     private final java.util.Map<String,String> inactiveDrafts=new java.util.HashMap<>();
     private boolean returningPage;
+    private Button attachmentButton;
+    private static final int CAPTURE_PHOTO=47;
+    private File cameraCapture;
     private final java.util.Map<String,Button> tabs=new java.util.LinkedHashMap<>();
     private File currentMedia,exporting;
     private ImageView imagePreview;
@@ -671,14 +674,9 @@ public final class MainActivity extends Activity {
         root.addView(output);
         pick=button("Importer un modèle GGUF",v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         download = button("Bibliothèque Hugging Face", v -> showCatalog());
-        Button attachment=MobileChrome.icon(this,"attach","Joindre un document, une image ou un audio",false,v->{
-            if (busy) return;
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.setType("*/*");
-            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*","application/json","image/*","audio/*","video/*"});
-            startActivityForResult(intent, 41);
-        });
-        attachment.setContentDescription("Joindre un document, une image ou un audio");
+        attachmentButton=MobileChrome.icon(this,"add-file","Joindre un document, une image ou un audio",false,v->showAttachmentMenu());
+        MobileChrome.configure(attachmentButton,MobileChrome.CONTAINER_HIGH,MobileChrome.TEXT,24);
+        attachmentButton.setPadding(0,0,0,0);
         speechAction = button("Modèle de transcription Vosk", v->{
             if(busy)return;
             File vocal=Attachments.speechModel(this);
@@ -705,7 +703,7 @@ public final class MainActivity extends Activity {
         composer.addView(state,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout actions=new LinearLayout(this);
         actions.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        actions.addView(attachment, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        actions.addView(attachmentButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams modelParams = new LinearLayout.LayoutParams(0, dp(48), 1);
         modelParams.setMargins(dp(6),0,dp(6),0);
         actions.addView(modelLabel, modelParams);
@@ -755,6 +753,8 @@ public final class MainActivity extends Activity {
             prompt.setText(savedState.getString("draft", ""));
             prompt.setSelection(prompt.length());
             if (savedState.getBoolean("exporting")) exporting = currentMedia;
+            String photo=savedState.getString("camera-capture","");
+            if(CameraAttachmentProvider.validName(photo))cameraCapture=new File(CameraAttachmentProvider.directory(this),photo);
         }
         refresh();
         refreshNetwork();
@@ -769,6 +769,7 @@ public final class MainActivity extends Activity {
         state.putString("draft", prompt.getText().subSequence(0, Math.min(prompt.length(), 6000)).toString());
         state.putBoolean("exporting", exporting != null);
         state.putBoolean("reopen-appearance",reopenAppearance);
+        if(cameraCapture!=null)state.putString("camera-capture",cameraCapture.getName());
         for(String name:SwipeNavigation.WORKSHOPS){
             if(name.equals(workshop))continue;
             if(inactiveThreads.containsKey(name))state.putString("workshop-thread-"+name,inactiveThreads.get(name));
@@ -987,6 +988,136 @@ public final class MainActivity extends Activity {
 
     private void showFullPage(android.app.Dialog dialog){
         dialog.show();dialog.getWindow().setLayout(-1,-1);
+    }
+
+    private View attachmentTile(String glyph,String title,boolean enabled,Runnable action){
+        LinearLayout tile=column();tile.setGravity(android.view.Gravity.CENTER);
+        tile.setPadding(dp(4),dp(14),dp(4),dp(12));tile.setMinimumHeight(dp(88));
+        tile.setBackground(MobileChrome.ripple(this,MobileChrome.CONTAINER,20));
+        tile.addView(MobileChrome.settingIcon(this,glyph),new LinearLayout.LayoutParams(dp(40),dp(40)));
+        TextView name=label(title,13);name.setGravity(android.view.Gravity.CENTER);
+        name.setPadding(0,dp(8),0,0);tile.addView(name);
+        name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.setContentDescription(title);tile.setFocusable(true);tile.setEnabled(enabled);
+        tile.setAlpha(enabled?1f:.55f);tile.setClickable(enabled);
+        if(enabled)tile.setOnClickListener(v->action.run());
+        return tile;
+    }
+    private void showAttachmentMenu(){
+        if(busy||loadingConversation)return;
+        android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
+        if(ime!=null)ime.hideSoftInputFromWindow(prompt.getWindowToken(),0);
+        prompt.clearFocus();
+        LinearLayout list=column();android.app.Dialog dialog=page("Ajouter à la discussion",true,list);
+        LinearLayout tiles=new LinearLayout(this);tiles.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        String[] glyphs={"camera","photo","file"},labels={"Appareil photo","Photos","Fichiers"};
+        Runnable[] actions={this::capturePhoto,()->chooseAttachment("image/*",null,true),
+            ()->chooseAttachment("*/*",new String[]{"text/*","application/json","application/xml"},false)};
+        boolean cameraAvailable=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(getPackageManager())!=null;
+        for(int i=0;i<labels.length;i++){
+            final Runnable action=actions[i];
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);
+            tiles.addView(attachmentTile(glyphs[i],labels[i],i!=0||cameraAvailable,()->{dialog.dismiss();action.run();}),lp);
+        }
+        list.addView(tiles,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout inputs=group(list,"Sources locales");
+        row(inputs,"mic","Audio et vidéo","Transcrire une piste avec Vosk sur cet appareil",()->{
+            dialog.dismiss();
+            if(!Attachments.speechModel(this).isDirectory()){
+                new android.app.AlertDialog.Builder(this).setTitle("Modèle de transcription requis")
+                    .setMessage("Installez un modèle vocal Vosk pour transcrire les fichiers audio et vidéo sans Internet.")
+                    .setPositiveButton("Importer le modèle",(a,b)->speechAction.performClick()).setNegativeButton("Annuler",null).show();return;
+            }
+            chooseAttachment("*/*",new String[]{"audio/*","video/*"},false);
+        });
+        row(inputs,"copy","Coller du texte","Ajouter le contenu du presse-papiers",()->{dialog.dismiss();pasteAttachment();});
+        personalNote(list,"Photos : extraction locale du texte. Fichiers : texte, JSON et XML. L’audio nécessite un modèle vocal installé.");
+        LinearLayout modes=group(list,"Ateliers");
+        String[] icons={"chat","browser","photo","video","music"};
+        for(int i=0;i<SwipeNavigation.WORKSHOPS.length;i++){
+            String name=SwipeNavigation.WORKSHOPS[i];
+            row(modes,icons[i],name,name.equals(workshop)?"Atelier actuel":"Ouvrir cet atelier",()->{dialog.dismiss();select(name);});
+        }
+        LinearLayout models=group(list,"Modèles");
+        row(models,"search","Bibliothèque Hugging Face","Découvrir un modèle local",()->{dialog.dismiss();showCatalog();});
+        dialog.show();
+        dialog.getWindow().setLayout(-1,Math.min(dp(690),getResources().getDisplayMetrics().heightPixels-dp(60)));
+    }
+    private void chooseAttachment(String type,String[] types,boolean photos){
+        if(busy||loadingConversation)return;
+        if(photos&&android.os.Build.VERSION.SDK_INT>=33){
+            try{
+                Intent photo=new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES);photo.setType("image/*");
+                startActivityForResult(photo,41);return;
+            }catch(android.content.ActivityNotFoundException ignored){}
+        }
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.setType(type);intent.addCategory(Intent.CATEGORY_OPENABLE);
+        if(types!=null)intent.putExtra(Intent.EXTRA_MIME_TYPES,types);
+        try{startActivityForResult(intent,41);}
+        catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"Sélecteur de fichiers indisponible.",Toast.LENGTH_SHORT).show();}
+    }
+    private void pasteAttachment(){
+        android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+        android.content.ClipData clip=clipboard==null?null:clipboard.getPrimaryClip();
+        CharSequence value=clip==null||clip.getItemCount()==0?null:clip.getItemAt(0).getText();
+        if(value==null||value.length()==0){state.setText("Aucun texte dans le presse-papiers.");return;}
+        if(value.length()+prompt.length()+1>6000){state.setText("Le texte dépasse la limite de 6 000 caractères.");return;}
+        if(prompt.length()>0)prompt.append("\n");
+        prompt.append(value);prompt.setSelection(prompt.length());state.setText("Texte ajouté.");
+    }
+    private void capturePhoto(){
+        if(busy||loadingConversation)return;
+        try{
+            File dir=CameraAttachmentProvider.directory(this);
+            if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cache photo inaccessible");
+            File[] old=dir.listFiles();
+            if(old!=null)for(File f:old)if(CameraAttachmentProvider.validName(f.getName())&&System.currentTimeMillis()-f.lastModified()>86400000L)f.delete();
+            File photo=new File(dir,"capture-"+java.util.UUID.randomUUID()+".jpg");
+            if(!photo.createNewFile())throw new IOException("Fichier photo inaccessible");
+            cameraCapture=photo;
+            Uri uri=CameraAttachmentProvider.uri(this,photo);
+            Intent intent=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(android.provider.MediaStore.EXTRA_OUTPUT,uri);
+            intent.setClipData(android.content.ClipData.newRawUri("Photo Claude",uri));
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            startActivityForResult(intent,CAPTURE_PHOTO);
+        }catch(Exception e){
+            if(cameraCapture!=null){removeCameraPhoto(cameraCapture);cameraCapture=null;}
+            state.setText("Appareil photo indisponible · "+e.getMessage());
+        }
+    }
+    private void removeCameraPhoto(File file){
+        try{revokeUriPermission(CameraAttachmentProvider.uri(this,file),Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);}catch(Exception ignored){}
+        file.delete();
+    }
+    private void importAttachment(Uri uri,File temporary){
+        if(busy||loadingConversation){if(temporary!=null)removeCameraPhoto(temporary);return;}
+        busy=true;cancelled.set(false);refresh();state.setText("Lecture locale en cours…");
+        worker.submit(()->{
+            try{
+                String mime=getContentResolver().getType(uri);String content;
+                if(temporary!=null||mime!=null&&mime.startsWith("image/"))content=Attachments.image(this,uri);
+                else if(mime!=null&&(mime.startsWith("audio/")||mime.startsWith("video/")))content=Attachments.audio(this,uri,cancelled::get);
+                else{
+                    try(InputStream in=getContentResolver().openInputStream(uri)){
+                        if(in==null)throw new IOException("Document inaccessible");
+                        ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buf=new byte[2048];int n;
+                        while((n=in.read(buf))!=-1){if(cancelled.get())throw new IOException("Import annulé");if(bytes.size()+n>24000)throw new IOException("Document trop long");bytes.write(buf,0,n);}
+                        content=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
+                    }
+                }
+                String added=content.trim();
+                if(added.isEmpty())throw new IOException("Aucun texte extrait.");
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    if(!cancelled.get()&&added.length()+prompt.length()+1<=6000){
+                        if(prompt.length()>0)prompt.append("\n");prompt.append(added);prompt.setSelection(prompt.length());finishJob("Pièce jointe intégrée.");
+                    }else finishJob("Import annulé ou contexte mobile dépassé (6 000 caractères).");
+                });
+            }catch(Exception e){runOnUiThread(()->finishJob("Pièce jointe · "+e.getMessage()));}
+            finally{if(temporary!=null)removeCameraPhoto(temporary);}
+        });
     }
 
     private void showModelMenu(){
@@ -1758,7 +1889,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)releaseModelSoon();}
     @Override public void onLowMemory(){super.onLowMemory();releaseModelSoon();}
-    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(!busy&&!loadingConversation&&((nativeReady&&model!=null)||(!media()&&personal!=null&&personal.handles(prompt.getText().toString()))));pick.setEnabled(!busy);download.setEnabled(!busy);stop.setEnabled(busy);select(workshop);refreshUpdateBanner();if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
+    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(!busy&&!loadingConversation&&((nativeReady&&model!=null)||(!media()&&personal!=null&&personal.handles(prompt.getText().toString()))));pick.setEnabled(!busy);download.setEnabled(!busy);if(attachmentButton!=null)attachmentButton.setEnabled(!busy&&!loadingConversation);stop.setEnabled(busy);select(workshop);refreshUpdateBanner();if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
         if(req==IMPORT_SKILL||req==IMPORT_PLUGIN){
             if(result==RESULT_OK&&data!=null&&data.getData()!=null)importPersonal(data.getData(),req==IMPORT_SKILL?"skills":"plugins");
@@ -1786,24 +1917,29 @@ public final class MainActivity extends Activity {
                 }catch(Exception e){ui.post(()->finishJob("Export impossible · "+e.getMessage()));}
             });return;
         }
-        if((req==41||req==42)&&result==RESULT_OK&&data!=null&&data.getData()!=null&&!busy){
-        Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Lecture locale en cours…");
-        worker.submit(()->{try{
-            if(req==42){Attachments.installSpeech(this,uri,cancelled::get);runOnUiThread(()->finishJob("Modèle vocal installé."));return;}
-            String mime=getContentResolver().getType(uri);String content;
-            if(mime!=null&&mime.startsWith("image/"))content=Attachments.image(this,uri);
-            else if(mime!=null&&(mime.startsWith("audio/")||mime.startsWith("video/")))content=Attachments.audio(this,uri,cancelled::get);
-            else try(InputStream in=getContentResolver().openInputStream(uri)){
-                if(in==null)throw new IOException("Document inaccessible");
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buf=new byte[2048];int n;
-                while((n=in.read(buf))!=-1){if(bytes.size()+n>24000)throw new IOException("Document trop long");bytes.write(buf,0,n);}
-                content=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
+        if(req==CAPTURE_PHOTO){
+            File photo=cameraCapture;cameraCapture=null;
+            if(photo!=null){
+                if(result==RESULT_OK&&photo.length()>0)importAttachment(CameraAttachmentProvider.uri(this,photo),photo);
+                else{removeCameraPhoto(photo);if(result==RESULT_OK)state.setText("Aucune photo reçue.");}
             }
-            String added=content.trim();
-            if(added.isEmpty())throw new IOException("Aucun texte extrait.");
-            runOnUiThread(()->{if(isDestroyed())return;if(!cancelled.get()&&added.length()+prompt.length()+1<=6000){prompt.append("\n"+added);finishJob("Pièce jointe intégrée.");}else finishJob("Import annulé ou contexte mobile dépassé (6 000 caractères).");});
-        }catch(Exception e){runOnUiThread(()->finishJob("Pièce jointe · "+e.getMessage()));}});return;
-    }if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;releaseModelSoon();model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
+            return;
+        }
+        if(req==41){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)importAttachment(data.getData(),null);
+            return;
+        }
+        if(req==42){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&!busy){
+                Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import du modèle vocal…");
+                worker.submit(()->{
+                    try{Attachments.installSpeech(this,uri,cancelled::get);runOnUiThread(()->finishJob("Modèle vocal installé."));}
+                    catch(Exception e){runOnUiThread(()->finishJob("Modèle vocal · "+e.getMessage()));}
+                });
+            }
+            return;
+        }
+        if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;releaseModelSoon();model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
     private void runPersonalCommand(String q){
         final String kind=workshop,next=thread==null?java.util.UUID.randomUUID().toString():thread;
         busy=true;cancelled.set(false);refresh();state.setText("Outil local…");
