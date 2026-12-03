@@ -96,7 +96,15 @@ public final class MainActivity extends Activity {
     private boolean loadingConversation;
     private TextView brand, conversationTitle, welcomeTitle, welcomeDetail;
     private LinearLayout emptyState;
-    private android.app.Dialog drawer;
+    private FrameLayout activitySurface;
+    private SwipeNavigation.Surface chatSurface,drawer;
+    private View drawerScrim;
+    private Runnable drawerCleanup;
+    private android.animation.ValueAnimator drawerMotion;
+    private float drawerOffset,drawerDragOrigin;
+    private int drawerWidth;
+    private boolean chatDragToHistory;
+    private String chatDragDestination;
     private String workshop="Texte";
     private final java.util.Map<String,String> inactiveThreads=new java.util.HashMap<>();
     private final java.util.Map<String,String> inactiveDrafts=new java.util.HashMap<>();
@@ -401,14 +409,84 @@ public final class MainActivity extends Activity {
         else releaseModelSoon();
     }
 
-    private void history() {
-        if (busy||drawer!=null&&drawer.isShowing()) return;
-        drawer = new android.app.Dialog(this);
-        SwipeNavigation.Surface panel = new SwipeNavigation.Surface(this);
+    /** Existing history panel, in the same window as the chat, so it can be
+     * exposed continuously under the user's finger instead of opening a
+     * separate animated window after ACTION_UP. */
+    private int historyWidth(){
+        int width=activitySurface==null?0:activitySurface.getWidth();
+        if(width<=0)width=getResources().getDisplayMetrics().widthPixels;
+        return Math.max(dp(120),Math.min(dp(380),width-dp(40)));
+    }
+    private void stopDrawerMotion(){
+        if(drawerMotion!=null){android.animation.ValueAnimator old=drawerMotion;drawerMotion=null;old.cancel();}
+    }
+    private void moveDrawer(float pixels){
+        if(drawer==null)return;
+        drawerOffset=Math.max(0,Math.min(drawerWidth,pixels));
+        drawer.setTranslationX(drawerOffset-drawerWidth);
+        if(drawerScrim!=null)drawerScrim.setAlpha(drawerWidth>0?.42f*drawerOffset/drawerWidth:0f);
+    }
+    private void hideKeyboard(){
+        View focus=getCurrentFocus();
+        android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
+        if(focus!=null&&ime!=null)ime.hideSoftInputFromWindow(focus.getWindowToken(),0);
+    }
+    private void closeHistoryNow(){
+        stopDrawerMotion();
+        SwipeNavigation.Surface panel=drawer;
+        if(panel==null)return;
+        hideKeyboard();
+        if(drawerCleanup!=null){drawerCleanup.run();drawerCleanup=null;}
+        drawer=null;drawerOffset=0;
+        activitySurface.removeView(panel);
+        if(drawerScrim!=null){activitySurface.removeView(drawerScrim);drawerScrim=null;}
+        tabs.clear();
+        chatSurface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        chatSurface.requestFocus();
+    }
+    private void settleHistory(boolean open){
+        if(drawer==null)return;
+        stopDrawerMotion();
+        final SwipeNavigation.Surface panel=drawer;
+        float target=open?drawerWidth:0f;
+        Runnable done=()->{
+            if(drawer!=panel)return;
+            if(open){moveDrawer(drawerWidth);panel.requestFocus();}
+            else closeHistoryNow();
+        };
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled()||Math.abs(drawerOffset-target)<1f){
+            moveDrawer(target);done.run();return;
+        }
+        android.animation.ValueAnimator animation=android.animation.ValueAnimator.ofFloat(drawerOffset,target);
+        drawerMotion=animation;
+        animation.setDuration(Math.max(100,Math.min(240,(long)(240*Math.abs(target-drawerOffset)/Math.max(1,drawerWidth)))));
+        animation.setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f));
+        animation.addUpdateListener(value->{if(drawer==panel)moveDrawer((Float)value.getAnimatedValue());});
+        animation.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator value){
+                if(drawerMotion!=animation)return;
+                drawerMotion=null;done.run();
+            }
+        });
+        animation.start();
+    }
+    private void history(){
+        if(busy||loadingConversation)return;
+        if(drawer==null)buildHistory();
+        if(drawer!=null)settleHistory(true);
+    }
+    @Override public void onBackPressed(){
+        if(drawer!=null){settleHistory(false);return;}
+        super.onBackPressed();
+    }
+    private void buildHistory(){
+        if(busy||loadingConversation||drawer!=null||activitySurface==null)return;
+        SwipeNavigation.Surface panel=new SwipeNavigation.Surface(this);
+        drawer=panel;
         GradientDrawable drawerSurface=MobileChrome.round(this,24,MobileChrome.SURFACE);
         drawerSurface.setCornerRadii(new float[]{0,0,dp(24),dp(24),dp(24),dp(24),0,0});
         panel.setBackground(drawerSurface);
-        panel.setPadding(dp(16),dp(20),dp(16),dp(16));
+        MobileInsets.install(getWindow(),panel,dp(16),dp(20),dp(16),dp(16));
         panel.setFocusableInTouchMode(true);
         TextView drawerTitle = label("Conversations", 27);
         drawerTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -425,10 +503,12 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1,-2);
         searchParams.setMargins(0,dp(10),0,dp(8));
         panel.addView(search, searchParams);
-        panel.gestures((x,y)->!busy&&!SwipeNavigation.contains(search,x,y),(direction,x)->{
-            if(direction<0&&drawer!=null&&drawer.isShowing())drawer.dismiss();
+        panel.gestures((x,y)->!busy&&!SwipeNavigation.contains(search,x,y),new SwipeNavigation.Drag(){
+            public void begin(int direction,float startX){stopDrawerMotion();drawerDragOrigin=drawerOffset;}
+            public void move(float dx){if(drawer==panel)moveDrawer(drawerDragOrigin+Math.min(0,dx));}
+            public void end(float dx,boolean commit){if(drawer==panel)settleHistory(!(commit&&dx<0));}
         });
-        Button freshChat=button("Nouvelle discussion",v->{newConversation();drawer.dismiss();});
+        Button freshChat=button("Nouvelle discussion",v->{newConversation();closeHistoryNow();});
         MobileChrome.configure(freshChat,MobileChrome.PRIMARY,MobileChrome.ON_PRIMARY,26);
         panel.addView(freshChat,new LinearLayout.LayoutParams(-1,dp(50)));
         TextView spaces=MobileChrome.caption(this,"Ateliers",12);
@@ -450,7 +530,7 @@ public final class MainActivity extends Activity {
         results.addView(list,new FrameLayout.LayoutParams(-1,-1));
         results.addView(noResults,new FrameLayout.LayoutParams(-1,-1));
         panel.addView(results,new LinearLayout.LayoutParams(-1,0,1));
-        final android.app.Dialog opened=drawer;
+        final SwipeNavigation.Surface opened=drawer;
         final String historyCategory=category();
         final long[] queryRevision={0};
         java.util.ArrayList<String[]> filtered=new java.util.ArrayList<>();
@@ -476,13 +556,14 @@ public final class MainActivity extends Activity {
                     thread=row[0];
                     renderMessages();
                     if(media())preview(new File(creation(thread),"creation."+MediaWorkshop.extension(workshop)));
-                    drawer.dismiss();
+                    closeHistoryNow();
                 });
                 item.setOnLongClickListener(v->{
                     new android.app.AlertDialog.Builder(MainActivity.this).setMessage("Supprimer cette discussion ?")
                         .setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(d,i)->{
                             final boolean removeMedia=media();
-                            opened.dismiss();
+                            if(drawer!=opened)return;
+                            closeHistoryNow();
                             busy=true;refresh();stop.setEnabled(false);
                             state.setText("Suppression de la discussion…");
                             worker.execute(()->{
@@ -537,25 +618,25 @@ public final class MainActivity extends Activity {
         });
         noResults.setText("Chargement…");
         filter.run();
-        Button settings=button("Paramètres",v->{drawer.dismiss();showSettingsPage();});
+        Button settings=button("Paramètres",v->{closeHistoryNow();showSettingsPage();});
         MobileChrome.configure(settings,MobileChrome.CONTAINER,MobileChrome.TEXT,24);
         settings.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
         panel.addView(settings,new LinearLayout.LayoutParams(-1,dp(50)));
-        drawer.setOnDismissListener(d -> {
-            ui.removeCallbacks(filter);
-            if(drawer==d){tabs.clear();drawer=null;}
-        });
-        drawer.setContentView(panel);
-        android.view.Window window = drawer.getWindow();
-        window.setBackgroundDrawableResource(android.R.color.transparent);
-        window.setGravity(android.view.Gravity.START);
-        window.setWindowAnimations(R.style.ClaudeDrawerMotion);
-        window.setLayout(Math.min(dp(380), getResources().getDisplayMetrics().widthPixels - dp(32)), -1);
-        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        drawer.show();
-        window.setLayout(Math.min(dp(380),getResources().getDisplayMetrics().widthPixels-dp(40)),-1);
+        drawerCleanup=()->ui.removeCallbacks(filter);
+        hideKeyboard();
+        drawerWidth=historyWidth();
+        drawerScrim=new View(this);
+        drawerScrim.setBackgroundColor(Color.BLACK);
+        drawerScrim.setContentDescription("Fermer l’historique");
+        drawerScrim.setFocusable(true);
+        drawerScrim.setOnClickListener(v->settleHistory(false));
+        activitySurface.addView(drawerScrim,new FrameLayout.LayoutParams(-1,-1));
+        FrameLayout.LayoutParams bounds=new FrameLayout.LayoutParams(drawerWidth,-1,android.view.Gravity.LEFT|android.view.Gravity.TOP);
+        activitySurface.addView(panel,bounds);
+        chatSurface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        moveDrawer(0);
     }
+
     private static native byte[] generateNative(String path, byte[] input, int maxTokens, int threads, String grammar, String cacheKey, boolean keepModel, ResponseBuffer listener);
     private static native void releaseNativeCache();
     private static native void resetStop();
@@ -574,7 +655,19 @@ public final class MainActivity extends Activity {
         personal=new Personalization(this);
         try{System.loadLibrary("ialocale");nativeReady=true;}catch(LinkageError e){nativeReady=false;}
         conversations=new Conversations(this);String previous=getPreferences(0).getString("model","");if(!previous.isEmpty()){File f=new File(getFilesDir(),"models/"+new File(previous).getName());if(f.isFile()) model=f;}
+        activitySurface=new FrameLayout(this);
+        activitySurface.setBackgroundColor(MobileChrome.BACKGROUND);
         SwipeNavigation.Surface screen = new SwipeNavigation.Surface(this);
+        chatSurface=screen;
+        activitySurface.addView(screen,new FrameLayout.LayoutParams(-1,-1));
+        activitySurface.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(drawer!=null&&r-l!=or-ol){
+                float ratio=drawerWidth>0?drawerOffset/drawerWidth:1f;
+                stopDrawerMotion();drawerWidth=historyWidth();
+                drawer.getLayoutParams().width=drawerWidth;drawer.requestLayout();
+                moveDrawer(drawerWidth*ratio);settleHistory(ratio>=.5f);
+            }
+        });
         screen.setBackgroundColor(MobileChrome.BACKGROUND);
         MobileInsets.install(getWindow(),screen,0,dp(2),0,dp(2));
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -631,12 +724,31 @@ public final class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         chatScroll=scroll;
         scroll.setVerticalScrollBarEnabled(false);
-        screen.gestures((x,y)->!busy&&!loadingConversation&&SwipeNavigation.contains(chatScroll,x,y)&&!SwipeNavigation.contains(videoPreview,x,y),
-            (direction,x)->{
-                if(busy||loadingConversation)return;
-                if(direction>0&&(x<dp(64)||"Texte".equals(workshop))){history();return;}
-                String next=SwipeNavigation.neighbor(workshop,direction);
-                if(!workshop.equals(next))select(next);
+        screen.gestures((x,y)->!busy&&!loadingConversation&&drawer==null&&SwipeNavigation.contains(chatScroll,x,y)&&!SwipeNavigation.contains(videoPreview,x,y),
+            new SwipeNavigation.Drag(){
+                public void begin(int direction,float startX){
+                    chatScroll.animate().cancel();chatScroll.setAlpha(1f);chatScroll.setTranslationX(0f);
+                    fingerOnChat=false;scrollEpoch++;clearFollow();
+                    chatDragToHistory=direction>0&&(startX<dp(64)||"Texte".equals(workshop));
+                    chatDragDestination=chatDragToHistory?null:SwipeNavigation.neighbor(workshop,direction);
+                    if(chatDragToHistory)buildHistory();
+                }
+                public void move(float dx){
+                    if(chatDragToHistory){moveDrawer(Math.max(0,dx));return;}
+                    if(chatDragDestination==null)return;
+                    int direction=Integer.compare(SwipeNavigation.index(workshop),SwipeNavigation.index(chatDragDestination));
+                    float displacement=direction==0?dx*.16f:direction*Math.max(0,dx*direction);
+                    chatScroll.setTranslationX(Math.max(-chatScroll.getWidth(),Math.min(chatScroll.getWidth(),displacement)));
+                }
+                public void end(float dx,boolean commit){
+                    if(chatDragToHistory){
+                        if(drawer!=null)settleHistory(commit&&!busy&&!loadingConversation);
+                    }else if(commit&&!busy&&!loadingConversation&&chatDragDestination!=null&&!workshop.equals(chatDragDestination)){
+                        float remaining=Math.max(0,chatScroll.getWidth()-Math.abs(chatScroll.getTranslationX()));
+                        select(chatDragDestination,remaining);
+                    }else restoreChatPosition();
+                    chatDragToHistory=false;chatDragDestination=null;
+                }
             });
         scroll.setOnTouchListener((v,event)->{
             int action=event.getActionMasked();
@@ -732,7 +844,7 @@ public final class MainActivity extends Activity {
         videoPreview=new VideoView(this);root.addView(videoPreview,new LinearLayout.LayoutParams(-1,dp(220)));
         playMedia=button("Lire la création",v->play());root.addView(playMedia);
         saveMedia=button("Exporter la création",v->export());root.addView(saveMedia);
-        setContentView(screen);
+        setContentView(activitySurface);
         preview(null);
         if(savedState!=null){
             String restored=savedState.getString("workshop","Texte");
@@ -1810,7 +1922,7 @@ public final class MainActivity extends Activity {
     }
 
     private Button workshopButton(String title, int highlight, int base) {
-        Button tab = button(title, view -> { if(!busy&&!loadingConversation){select(title);if(drawer!=null)drawer.dismiss();} });
+        Button tab = button(title, view -> { if(!busy&&!loadingConversation){select(title);closeHistoryNow();} });
         tab.setMinHeight(dp(48));
         tab.setMinimumHeight(dp(48));
         tab.setPadding(dp(8), dp(7), dp(8), dp(7));
@@ -1833,7 +1945,17 @@ public final class MainActivity extends Activity {
         return surface;
     }
 
-    private void select(String selected) {
+    private void restoreChatPosition(){
+        if(chatScroll==null)return;
+        chatScroll.animate().cancel();
+        chatScroll.setAlpha(1f);
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            chatScroll.animate().translationX(0f).setDuration(150)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f)).start();
+        }else chatScroll.setTranslationX(0f);
+    }
+    private void select(String selected){select(selected,-1f);}
+    private void select(String selected,float entryDistance) {
         if(SwipeNavigation.index(selected)<0)return;
         boolean changed=!workshop.equals(selected);
         int direction=Integer.compare(SwipeNavigation.index(selected),SwipeNavigation.index(workshop));
@@ -1863,9 +1985,9 @@ public final class MainActivity extends Activity {
         if(changed&&chatScroll!=null){
             chatScroll.animate().cancel();chatScroll.setAlpha(1f);chatScroll.setTranslationX(0);
             if(android.animation.ValueAnimator.areAnimatorsEnabled()){
-                chatScroll.setTranslationX(direction*Math.min(dp(116),chatScroll.getWidth()*.30f));
-                chatScroll.setAlpha(.78f);
-                chatScroll.animate().translationX(0).alpha(1f).setDuration(210)
+                float distance=entryDistance>=0f?entryDistance:Math.min(dp(116),chatScroll.getWidth()*.30f);
+                chatScroll.setTranslationX(direction*distance);
+                chatScroll.animate().translationX(0).setDuration(210)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
             }
         }
@@ -2069,6 +2191,8 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         cancelled.set(true);
         foreground=false;unregisterUpdateNetwork();
+        if(drawer!=null)closeHistoryNow();
+        if(chatScroll!=null)chatScroll.animate().cancel();
         closeWebServer();
         updateChecks.shutdownNow();
         clearFollow();
