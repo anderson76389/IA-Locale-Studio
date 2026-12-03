@@ -13,10 +13,9 @@ import android.widget.TextView;
 /** Pinned native banner. Rendering does not perform I/O or schedule downloads. */
 final class UpdateBanner extends LinearLayout {
     private final TextView title,detail;
-    private final Button primary,later,check;
+    private final Button primary,later;
     private final ProgressBar progress;
     private final Context context;
-    private boolean compact=false;
     UpdateBanner(Context c,Runnable action,Runnable dismiss){
         super(c);context=c;
         setOrientation(VERTICAL);
@@ -32,8 +31,6 @@ final class UpdateBanner extends LinearLayout {
         detail=MobileChrome.caption(c,"",12);detail.setMaxLines(3);
         labels.addView(title);labels.addView(detail);
         top.addView(labels,new LayoutParams(0,-2,1));
-        check=MobileChrome.icon(c,"update","Vérifier les mises à jour",false,v->action.run());
-        top.addView(check,new LayoutParams(dp(48),dp(48)));
         later=MobileChrome.icon(c,"close","Ignorer cette version",false,v->dismiss.run());
         top.addView(later,new LayoutParams(dp(48),dp(48)));
         addView(top,new LayoutParams(-1,-2));
@@ -47,25 +44,9 @@ final class UpdateBanner extends LinearLayout {
         addView(primary,new LayoutParams(-1,dp(48)));
     }
     private int dp(int value){return MobileChrome.dp(context,value);}
-    void renderStatus(String message,boolean enabled){
-        setVisibility(VISIBLE);
-        if(!compact){
-            compact=true;setPadding(dp(10),dp(2),dp(6),dp(2));
-            setBackground(MobileChrome.round(context,20,MobileChrome.SURFACE));
-        }
-        if(!"Mises à jour".contentEquals(title.getText()))title.setText("Mises à jour");
-        if(!message.contentEquals(detail.getText()))detail.setText(message);
-        check.setVisibility(VISIBLE);check.setEnabled(enabled);
-        later.setVisibility(GONE);primary.setVisibility(GONE);progress.setVisibility(GONE);
-    }
     void render(boolean visible,String version,String state,String message,int percent,boolean enabled){
         if(!visible){setVisibility(GONE);return;}
         setVisibility(VISIBLE);
-        if(compact){
-            compact=false;setPadding(dp(12),dp(10),dp(10),dp(10));
-            setBackground(MobileChrome.round(context,24,MobileChrome.SELECTED));
-        }
-        check.setVisibility(GONE);later.setVisibility(VISIBLE);primary.setVisibility(VISIBLE);
         boolean downloading="downloading".equals(state),verifying="verifying".equals(state),ready="ready".equals(state);
         String heading=ready?"Mise à jour téléchargée":downloading?"Téléchargement de Claude":verifying?"Vérification de la mise à jour":"Mise à jour disponible";
         if(!heading.contentEquals(title.getText()))title.setText(heading);

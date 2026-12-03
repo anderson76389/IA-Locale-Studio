@@ -83,4 +83,4 @@ Le logo violet original est conservé sur Windows, Linux, Android et dans le nav
 
 La mémoire et les compétences restent sur chaque appareil ; aucun compte ou service de synchronisation n’est ajouté. Supprimer une mémoire ne supprime pas les anciennes discussions ni les sauvegardes déjà exportées.
 
-Le bandeau de mise à jour reste visible en mode compact lorsque Claude est à jour ou que GitHub est inaccessible ; il se développe dès qu’une version plus récente est détectée. Les vérifications réseau sont relancées au retour de la connexion, sans interrompre le calcul local. Une différence de certificat Android annoncée par la release est signalée avant de télécharger l’APK.
+Le bandeau de mise à jour apparaît uniquement lorsqu’une version plus récente est disponible (ou lors de son téléchargement/installation). Le statut de recherche reste dans les paramètres. Les vérifications réseau sont relancées au retour de la connexion, sans interrompre le calcul local. Une différence de certificat Android annoncée par la release est signalée avant de télécharger l’APK.

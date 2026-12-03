@@ -105,29 +105,167 @@ def confirm_dialog(label):
     raise AssertionError(f"Confirmation {label} introuvable : {list(nodes)}")
 
 
+# Preserve diagnostic evidence even for a failure on the first frame.
+# UI automation must wait for the real content, not only ActivityManager's
+# launch acknowledgement (which may precede the splash-screen exit).
+def report_failure(exc_type,exc_value,tb):
+    try:
+        capture("00-echec")
+    except Exception as capture_error:
+        print("Screenshot unavailable:",capture_error,flush=True)
+    for name,args in [
+        ("crash",("logcat","-b","crash","-d")),
+        ("activity",("shell","dumpsys","activity","activities")),
+        ("ui",("logcat","-d","-s","ClaudeUI:D","AndroidRuntime:E")),
+    ]:
+        try:
+            content=adb(*args)
+            (METRICS/(name+"-failure.txt")).write_text(content,encoding="utf-8")
+            print("DIAGNOSTIC",name,content[-12000:],flush=True)
+        except Exception as diagnostic_error:
+            print("Diagnostic unavailable:",name,diagnostic_error,flush=True)
+    try:
+        print("DIAGNOSTIC visible nodes:",view(),flush=True)
+    except Exception:
+        pass
+    sys.__excepthook__(exc_type,exc_value,tb)
+
+sys.excepthook=report_failure
 adb("install", sys.argv[1])
+adb("logcat","-c")
 launch = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{PACKAGE}/.MainActivity")
 assert "Status: ok" in launch, launch
-first = view()
-assert "Claude" in first, "Le nom fixe Claude est absent"
-require_visible(first,"Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
-# The compact control is present even when no newer release exists.
-wait_visible("Vérifier les mises à jour")
-# Observe actual metadata lookup, not just an already staged APK.
-tap(wait_visible("Vérifier les mises à jour")["Vérifier les mises à jour"])
+print("Activity start:",launch,flush=True)
+first=wait_visible("Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement",timeout=45)
+require_visible(first,"Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
+capture("00-demarrage")
+print("PASS: cold launch and all native chat controls visible",flush=True)
+# Only actual offers occupy the home screen. The current build is
+# newer than the last published release during CI.
+assert "Vérifier les mises à jour" not in first,first
+assert "Mises à jour" not in first,first
+assert "Mise à jour disponible" not in first,first
+# Inspect actual metadata lookup in Settings, not via a permanently pinned banner.
+tap(first["Historique"])
+tap(wait_visible("Paramètres")["Paramètres"])
+tap(scroll_find("Mises à jour"))
+tap(wait_visible("Rechercher une mise à jour")["Rechercher une mise à jour"])
 deadline=time.monotonic()+70
 result=""
 while time.monotonic()<deadline:
     rows=view()
-    result=next((x for x in rows if " · à jour" in x or "Recherche indisponible" in x or "Hors ligne · rechercher plus tard" in x or x=="Mise à jour disponible"),"")
+    result=next((x for x in rows if " · à jour" in x or "Recherche indisponible" in x or "Hors ligne · rechercher plus tard" in x or x.endswith(" disponible") and x.startswith("Claude ")),"")
     if result:break
     time.sleep(.5)
 assert result,"No visible result or explicit failure after metadata lookup"
-print("PASS: live update lookup exposes result or network error:",result,flush=True)
+tap(wait_visible("Retour")["Retour"])
+tap(wait_visible("Paramètres","Retour")["Retour"])
+first=wait_visible("Historique","Choisir un modèle ▾")
+assert "Vérifier les mises à jour" not in first
+print("PASS: live update check in settings, no permanent banner:",result,flush=True)
 capture("01-chat-compact")
+
+def display_size():
+    return tuple(map(int,re.findall(r"(\d+)x(\d+)",adb("shell","wm","size"))[-1]))
+
+def swipe_across(direction,y_fraction=.35,from_edge=False):
+    width,height=display_size()
+    left=int(width*(.10 if from_edge else .20));right=int(width*.80)
+    x1,x2=(left,right) if direction>0 else (right,left)
+    y=int(height*y_fraction)
+    adb("shell","input","swipe",str(x1),str(y),str(x2),str(y),"280")
+
+def put_draft(value):
+    editor=next(node for node in view().values() if node["class"]=="android.widget.EditText")
+    tap(editor)
+    adb("shell","input","text",value.replace(" ","%s"))
+    adb("shell","input","keyevent","4")
+
+# The chat uses the current display dimensions, not a centered narrow phone
+# canvas. Keep controls clear of the actual status and navigation bars.
+width,height=display_size()
+l,t,r,b=map(int,re.findall(r"\d+",first["Historique"]["bounds"]))
+assert l<=width*.10 and t<height*.12,first
+l,t,r,b=map(int,re.findall(r"\d+",first["Nouvelle discussion"]["bounds"]))
+assert r>=width*.90,first
+l,t,r,b=map(int,re.findall(r"\d+",first["Générer localement"]["bounds"]))
+assert r>=width*.88 and b>height*.80 and b<=height,first
+# A short horizontal drag must visibly move the current content, then
+# return to the same section without committing a navigation.
+adb("logcat","-c")
+density=int(re.findall(r"\d+",adb("shell","wm","density"))[-1])
+distance=round(45*density/160)
+x=int(width*.70);y=int(height*.35)
+adb("shell","input","swipe",str(x),str(y),str(x-distance),str(y),"380")
+wait_visible("Texte","Comment puis-je t’aider ?")
+assert "Code" not in view()
+gesture_log=adb("logcat","-d","-s","ClaudeUI:D")
+assert re.search(r"touch-drag workshop translation=-[1-9]\d*",gesture_log),gesture_log
+assert "touch-drag cancelled" in gesture_log,gesture_log
+print("PASS: short tactile displacement and rollback without changing the workshop",flush=True)
+put_draft("Brouillon Texte")
+swipe_across(-1)
+wait_visible("Code","Qu'allons-nous coder ?")
+assert "Brouillon Texte" not in view()
+put_draft("Brouillon Code")
+swipe_across(-1)
+wait_visible("Image","Imagine ton illustration")
+swipe_across(-1)
+wait_visible("Vidéo","Crée une scène animée")
+swipe_across(-1)
+wait_visible("Musique","Compose une mélodie")
+swipe_across(-1)
+wait_visible("Musique")
+swipe_across(1)
+wait_visible("Vidéo")
+swipe_across(1)
+wait_visible("Image")
+swipe_across(1)
+wait_visible("Code","Brouillon Code")
+tap(view()["Nouvelle discussion"])
+swipe_across(1)
+wait_visible("Texte","Brouillon Texte")
+tap(view()["Nouvelle discussion"])
+width,height=display_size()
+adb("shell","input","swipe",str(width//2),str(int(height*.30)),str(width//2),str(int(height*.65)),"350")
+wait_visible("Texte")
+assert "Conversations" not in view()
+swipe_across(1,from_edge=True)
+wait_visible("Conversations","Paramètres")
+capture("16-tiroir-horizontal")
+# Use coordinates within the drawer, not the underlying screen.
+adb("shell","input","swipe",str(int(width*.57)),str(int(height*.60)),str(int(width*.13)),str(int(height*.60)),"280")
+wait_visible("Claude","Historique","Générer localement")
+assert "Conversations" not in view()
+gesture_log=adb("logcat","-d","-s","ClaudeUI:D")
+assert re.search(r"touch-drag drawer-open offset=[1-9]\d* width=[1-9]\d*",gesture_log),gesture_log
+assert re.search(r"touch-drag drawer-close translation=-[1-9]\d*",gesture_log),gesture_log
+# System back also closes the same existing panel, without exiting Claude.
+tap(view()["Historique"])
+wait_visible("Conversations","Paramètres")
+adb("shell","input","keyevent","4")
+wait_visible("Claude","Historique","Générer localement")
+assert "Conversations" not in view()
+print("PASS: finger-tracked drawer open/close, cancellation, system back, preserved independent drafts and vertical scroll",flush=True)
+
+tap(view()["Joindre un document, une image ou un audio"])
+menu=wait_visible("Ajouter à la discussion","Appareil photo","Photos","Fichiers","Audio et vidéo","Coller du texte")
+capture("17-menu-pieces-jointes")
+tap(menu["Fichiers"])
+deadline=time.monotonic()+15
+picker=False
+while time.monotonic()<deadline:
+    activities=adb("shell","dumpsys","activity","activities")
+    if any("documentsui" in l.lower() for l in activities.splitlines() if "ResumedActivity" in l or "topResumedActivity" in l):
+        picker=True;break
+    time.sleep(.5)
+assert picker,"The file action did not launch Android's document picker"
+adb("shell","input","keyevent","4")
+wait_visible("Claude","Historique","Joindre un document, une image ou un audio")
+print("PASS: edge-to-edge controls, attachment menu and real Android file picker",flush=True)
 reset_frames()
-tap(first["Choisir un modèle ▾"])
+tap(wait_visible("Choisir un modèle ▾")["Choisir un modèle ▾"])
 sheet=view()
 require_visible(sheet,"Importer un modèle GGUF","Bibliothèque Hugging Face","Tester hors ligne")
 capture("02-modele")

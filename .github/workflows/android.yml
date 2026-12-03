@@ -147,6 +147,35 @@ jobs:
           keytool -genkeypair -keystore "$RUNNER_TEMP/negative-test.p12" -storetype PKCS12 -storepass testonly123 -keypass testonly123 -alias negative -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Negative Fixture"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/negative-test.p12" --ks-key-alias negative --ks-pass pass:testonly123 --key-pass pass:testonly123 --out "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "$RUNNER_TEMP/claude-upgrade.apk"
           rm -f "$RUNNER_TEMP/negative-test.p12"
+      - name: Télécharger la release précédente pour vérifier la signature permanente
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")"
+          tag="$(jq -r .tag_name <<< "$previous")"
+          cert="$(jq -r .body <<< "$previous" | sed -n 's/^Android certificate (production): //p')"
+          if [[ -z "$cert" ]]; then
+            echo "Première publication avec signature permanente : pas de version précédente compatible."
+            exit 0
+          fi
+          [[ "$cert" =~ ^[0-9a-fA-F]{64}$ ]]
+          test "$cert" = "$(cat dist/ANDROID-CERTIFICATE-SHA256)"
+          [[ "$tag" =~ ^v0\.2\.[0-9]+$ ]]
+          if (( ${tag##*.} >= GITHUB_RUN_NUMBER )); then
+            echo "Version précédente identique ou plus récente ; aucune installation rétrograde."
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/previous-claude"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern IA-Locale-Studio.apk --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/previous-claude"
+          (
+            cd "$RUNNER_TEMP/previous-claude"
+            grep -E '^[0-9a-fA-F]{64} [ *]IA-Locale-Studio\.apk$' SHA256SUMS.txt | sha256sum -c -
+          )
+          previous_cert="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          test "$previous_cert" = "$cert"
       - name: Activer KVM pour l’émulateur
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -159,7 +188,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "0.2.$((GITHUB_RUN_NUMBER + 1))"; }
+          script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "0.2.$((GITHUB_RUN_NUMBER + 1))"; } && { [ ! -f "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" ] || python3 android/tests/production_upgrade.py "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" dist/IA-Locale-Studio.apk; }
       - name: Conserver les captures réelles de l’interface
         if: always()
         uses: actions/upload-artifact@v4

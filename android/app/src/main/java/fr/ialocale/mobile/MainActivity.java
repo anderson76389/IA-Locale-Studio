@@ -96,8 +96,26 @@ public final class MainActivity extends Activity {
     private boolean loadingConversation;
     private TextView brand, conversationTitle, welcomeTitle, welcomeDetail;
     private LinearLayout emptyState;
-    private android.app.Dialog drawer;
+    private FrameLayout activitySurface;
+    private SwipeNavigation.Surface chatSurface,drawer;
+    private View drawerScrim;
+    private Runnable drawerCleanup;
+    private android.animation.ValueAnimator drawerMotion;
+    private float drawerOffset,drawerDragOrigin;
+    private int drawerWidth;
+    private boolean chatDragToHistory,chatDragLogged,drawerDragLogged;
+    private String chatDragDestination;
+    private android.window.OnBackInvokedCallback drawerBackCallback;
     private String workshop="Texte";
+    private final java.util.Map<String,String> inactiveThreads=new java.util.HashMap<>();
+    private final java.util.Map<String,String> inactiveDrafts=new java.util.HashMap<>();
+    private boolean returningPage;
+    private Button attachmentButton;
+    private TextView updateSettingsStatus;
+    private View updateOfferRow;
+    private android.app.Dialog updateSettingsDialog;
+    private static final int CAPTURE_PHOTO=47;
+    private File cameraCapture;
     private final java.util.Map<String,Button> tabs=new java.util.LinkedHashMap<>();
     private File currentMedia,exporting;
     private ImageView imagePreview;
@@ -392,14 +410,88 @@ public final class MainActivity extends Activity {
         else releaseModelSoon();
     }
 
-    private void history() {
-        if (busy) return;
-        drawer = new android.app.Dialog(this);
-        LinearLayout panel = column();
+    /** Existing history panel, in the same window as the chat, so it can be
+     * exposed continuously under the user's finger instead of opening a
+     * separate animated window after ACTION_UP. */
+    private int historyWidth(){
+        int width=activitySurface==null?0:activitySurface.getWidth();
+        if(width<=0)width=getResources().getDisplayMetrics().widthPixels;
+        return Math.max(dp(120),Math.min(dp(380),width-dp(40)));
+    }
+    private void stopDrawerMotion(){
+        if(drawerMotion!=null){android.animation.ValueAnimator old=drawerMotion;drawerMotion=null;old.cancel();}
+    }
+    private void moveDrawer(float pixels){
+        if(drawer==null)return;
+        drawerOffset=Math.max(0,Math.min(drawerWidth,pixels));
+        drawer.setTranslationX(drawerOffset-drawerWidth);
+        if(drawerScrim!=null)drawerScrim.setAlpha(drawerWidth>0?.42f*drawerOffset/drawerWidth:0f);
+    }
+    private void hideKeyboard(){
+        View focus=getCurrentFocus();
+        android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
+        if(focus!=null&&ime!=null)ime.hideSoftInputFromWindow(focus.getWindowToken(),0);
+    }
+    private void closeHistoryNow(){
+        stopDrawerMotion();
+        SwipeNavigation.Surface panel=drawer;
+        if(panel==null)return;
+        hideKeyboard();
+        if(drawerCleanup!=null){drawerCleanup.run();drawerCleanup=null;}
+        drawer=null;drawerOffset=0;
+        if(android.os.Build.VERSION.SDK_INT>=33&&drawerBackCallback!=null){
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(drawerBackCallback);
+            drawerBackCallback=null;
+        }
+        activitySurface.removeView(panel);
+        if(drawerScrim!=null){activitySurface.removeView(drawerScrim);drawerScrim=null;}
+        tabs.clear();
+        chatSurface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        chatSurface.requestFocus();
+    }
+    private void settleHistory(boolean open){
+        if(drawer==null)return;
+        stopDrawerMotion();
+        final SwipeNavigation.Surface panel=drawer;
+        float target=open?drawerWidth:0f;
+        Runnable done=()->{
+            if(drawer!=panel)return;
+            if(open){moveDrawer(drawerWidth);panel.requestFocus();}
+            else closeHistoryNow();
+        };
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled()||Math.abs(drawerOffset-target)<1f){
+            moveDrawer(target);done.run();return;
+        }
+        android.animation.ValueAnimator animation=android.animation.ValueAnimator.ofFloat(drawerOffset,target);
+        drawerMotion=animation;
+        animation.setDuration(Math.max(100,Math.min(240,(long)(240*Math.abs(target-drawerOffset)/Math.max(1,drawerWidth)))));
+        animation.setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f));
+        animation.addUpdateListener(value->{if(drawer==panel)moveDrawer((Float)value.getAnimatedValue());});
+        animation.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator value){
+                if(drawerMotion!=animation)return;
+                drawerMotion=null;done.run();
+            }
+        });
+        animation.start();
+    }
+    private void history(){
+        if(busy||loadingConversation)return;
+        if(drawer==null)buildHistory();
+        if(drawer!=null)settleHistory(true);
+    }
+    @Override public void onBackPressed(){
+        if(drawer!=null){settleHistory(false);return;}
+        super.onBackPressed();
+    }
+    private void buildHistory(){
+        if(busy||loadingConversation||drawer!=null||activitySurface==null)return;
+        SwipeNavigation.Surface panel=new SwipeNavigation.Surface(this);
+        drawer=panel;
         GradientDrawable drawerSurface=MobileChrome.round(this,24,MobileChrome.SURFACE);
         drawerSurface.setCornerRadii(new float[]{0,0,dp(24),dp(24),dp(24),dp(24),0,0});
         panel.setBackground(drawerSurface);
-        panel.setPadding(dp(16),dp(20),dp(16),dp(16));
+        MobileInsets.apply(panel,dp(16),dp(20),dp(16),dp(16));
         panel.setFocusableInTouchMode(true);
         TextView drawerTitle = label("Conversations", 27);
         drawerTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -416,7 +508,19 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1,-2);
         searchParams.setMargins(0,dp(10),0,dp(8));
         panel.addView(search, searchParams);
-        Button freshChat=button("Nouvelle discussion",v->{newConversation();drawer.dismiss();});
+        panel.gestures((x,y)->!busy&&!SwipeNavigation.contains(search,x,y),new SwipeNavigation.Drag(){
+            public void begin(int direction,float startX){stopDrawerMotion();drawerDragOrigin=drawerOffset;drawerDragLogged=false;}
+            public void move(float dx){
+                if(drawer!=panel)return;
+                moveDrawer(drawerDragOrigin+Math.min(0,dx));
+                if(!drawerDragLogged&&drawer.getTranslationX()<-dp(4)){
+                    drawerDragLogged=true;
+                    android.util.Log.d("ClaudeUI","touch-drag drawer-close translation="+Math.round(drawer.getTranslationX()));
+                }
+            }
+            public void end(float dx,boolean commit){if(drawer==panel)settleHistory(!(commit&&dx<0));}
+        });
+        Button freshChat=button("Nouvelle discussion",v->{newConversation();closeHistoryNow();});
         MobileChrome.configure(freshChat,MobileChrome.PRIMARY,MobileChrome.ON_PRIMARY,26);
         panel.addView(freshChat,new LinearLayout.LayoutParams(-1,dp(50)));
         TextView spaces=MobileChrome.caption(this,"Ateliers",12);
@@ -438,7 +542,7 @@ public final class MainActivity extends Activity {
         results.addView(list,new FrameLayout.LayoutParams(-1,-1));
         results.addView(noResults,new FrameLayout.LayoutParams(-1,-1));
         panel.addView(results,new LinearLayout.LayoutParams(-1,0,1));
-        final android.app.Dialog opened=drawer;
+        final SwipeNavigation.Surface opened=drawer;
         final String historyCategory=category();
         final long[] queryRevision={0};
         java.util.ArrayList<String[]> filtered=new java.util.ArrayList<>();
@@ -464,13 +568,14 @@ public final class MainActivity extends Activity {
                     thread=row[0];
                     renderMessages();
                     if(media())preview(new File(creation(thread),"creation."+MediaWorkshop.extension(workshop)));
-                    drawer.dismiss();
+                    closeHistoryNow();
                 });
                 item.setOnLongClickListener(v->{
                     new android.app.AlertDialog.Builder(MainActivity.this).setMessage("Supprimer cette discussion ?")
                         .setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(d,i)->{
                             final boolean removeMedia=media();
-                            opened.dismiss();
+                            if(drawer!=opened)return;
+                            closeHistoryNow();
                             busy=true;refresh();stop.setEnabled(false);
                             state.setText("Suppression de la discussion…");
                             worker.execute(()->{
@@ -525,24 +630,29 @@ public final class MainActivity extends Activity {
         });
         noResults.setText("Chargement…");
         filter.run();
-        Button settings=button("Paramètres",v->{drawer.dismiss();showSettingsPage();});
+        Button settings=button("Paramètres",v->{closeHistoryNow();showSettingsPage();});
         MobileChrome.configure(settings,MobileChrome.CONTAINER,MobileChrome.TEXT,24);
         settings.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
         panel.addView(settings,new LinearLayout.LayoutParams(-1,dp(50)));
-        drawer.setOnDismissListener(d -> {
-            ui.removeCallbacks(filter);
-            if(drawer==d){tabs.clear();drawer=null;}
-        });
-        drawer.setContentView(panel);
-        android.view.Window window = drawer.getWindow();
-        window.setBackgroundDrawableResource(android.R.color.transparent);
-        window.setGravity(android.view.Gravity.START);
-        window.setLayout(Math.min(dp(380), getResources().getDisplayMetrics().widthPixels - dp(32)), -1);
-        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-                | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        drawer.show();
-        window.setLayout(Math.min(dp(380),getResources().getDisplayMetrics().widthPixels-dp(40)),-1);
+        drawerCleanup=()->ui.removeCallbacks(filter);
+        hideKeyboard();
+        drawerWidth=historyWidth();
+        drawerScrim=new View(this);
+        drawerScrim.setBackgroundColor(Color.BLACK);
+        drawerScrim.setContentDescription("Fermer l’historique");
+        drawerScrim.setFocusable(true);
+        drawerScrim.setOnClickListener(v->settleHistory(false));
+        activitySurface.addView(drawerScrim,new FrameLayout.LayoutParams(-1,-1));
+        FrameLayout.LayoutParams bounds=new FrameLayout.LayoutParams(drawerWidth,-1,android.view.Gravity.LEFT|android.view.Gravity.TOP);
+        activitySurface.addView(panel,bounds);
+        chatSurface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if(android.os.Build.VERSION.SDK_INT>=33){
+            drawerBackCallback=()->settleHistory(false);
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,drawerBackCallback);
+        }
+        moveDrawer(0);
     }
+
     private static native byte[] generateNative(String path, byte[] input, int maxTokens, int threads, String grammar, String cacheKey, boolean keepModel, ResponseBuffer listener);
     private static native void releaseNativeCache();
     private static native void resetStop();
@@ -561,13 +671,21 @@ public final class MainActivity extends Activity {
         personal=new Personalization(this);
         try{System.loadLibrary("ialocale");nativeReady=true;}catch(LinkageError e){nativeReady=false;}
         conversations=new Conversations(this);String previous=getPreferences(0).getString("model","");if(!previous.isEmpty()){File f=new File(getFilesDir(),"models/"+new File(previous).getName());if(f.isFile()) model=f;}
-        LinearLayout screen = column();
-        getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
-        getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
-        getWindow().getDecorView().setSystemUiVisibility(MobileChrome.light?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR):0);
+        activitySurface=new FrameLayout(this);
+        activitySurface.setBackgroundColor(MobileChrome.BACKGROUND);
+        SwipeNavigation.Surface screen = new SwipeNavigation.Surface(this);
+        chatSurface=screen;
+        activitySurface.addView(screen,new FrameLayout.LayoutParams(-1,-1));
+        activitySurface.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(drawer!=null&&r-l!=or-ol){
+                float ratio=drawerWidth>0?drawerOffset/drawerWidth:1f;
+                stopDrawerMotion();drawerWidth=historyWidth();
+                drawer.getLayoutParams().width=drawerWidth;drawer.requestLayout();
+                moveDrawer(drawerWidth*ratio);settleHistory(ratio>=.5f);
+            }
+        });
         screen.setBackgroundColor(MobileChrome.BACKGROUND);
-        screen.setPadding(dp(12),dp(8),dp(12),dp(8));
-        screen.setFitsSystemWindows(true);
+        screen.setPadding(0,dp(2),0,dp(2));
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout header = new LinearLayout(this);
         header.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -600,13 +718,14 @@ public final class MainActivity extends Activity {
         });
         fresh.setContentDescription("Nouvelle discussion");
         header.addView(fresh, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        screen.addView(header,new LinearLayout.LayoutParams(-1,dp(56)));
+        LinearLayout.LayoutParams headerParams=new LinearLayout.LayoutParams(-1,dp(56));
+        headerParams.setMargins(dp(4),0,dp(4),0);screen.addView(header,headerParams);
         header.setPadding(dp(4),0,dp(4),0);
         header.setBackground(MobileChrome.round(this,30,MobileChrome.SURFACE));
         installedVersion=ReleaseUpdate.current(this);
         updateBanner=new UpdateBanner(this,this::bannerAction,this::dismissUpdateBanner);
         LinearLayout.LayoutParams bannerParams=new LinearLayout.LayoutParams(-1,-2);
-        bannerParams.setMargins(0,dp(8),0,0);
+        bannerParams.setMargins(dp(6),dp(6),dp(6),0);
         screen.addView(updateBanner,bannerParams);
         modelLabel = label("", 14);
         modelLabel.setGravity(android.view.Gravity.CENTER);
@@ -620,6 +739,46 @@ public final class MainActivity extends Activity {
         modelLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         ScrollView scroll = new ScrollView(this);
         chatScroll=scroll;
+        scroll.setVerticalScrollBarEnabled(false);
+        screen.gestures((x,y)->!busy&&!loadingConversation&&drawer==null&&SwipeNavigation.contains(chatScroll,x,y)&&!SwipeNavigation.contains(videoPreview,x,y),
+            new SwipeNavigation.Drag(){
+                public void begin(int direction,float startX){
+                    chatScroll.animate().cancel();chatScroll.setAlpha(1f);chatScroll.setTranslationX(0f);
+                    fingerOnChat=false;scrollEpoch++;clearFollow();
+                    chatDragToHistory=direction>0&&(startX<dp(64)||"Texte".equals(workshop));
+                    chatDragLogged=false;
+                    chatDragDestination=chatDragToHistory?null:SwipeNavigation.neighbor(workshop,direction);
+                    if(chatDragToHistory)buildHistory();
+                }
+                public void move(float dx){
+                    if(chatDragToHistory){
+                        moveDrawer(Math.max(0,dx));
+                        if(!chatDragLogged&&drawer!=null&&drawerOffset>0&&drawerOffset<drawerWidth){
+                            chatDragLogged=true;
+                            android.util.Log.d("ClaudeUI","touch-drag drawer-open offset="+Math.round(drawerOffset)+" width="+drawerWidth);
+                        }
+                        return;
+                    }
+                    if(chatDragDestination==null)return;
+                    int direction=Integer.compare(SwipeNavigation.index(workshop),SwipeNavigation.index(chatDragDestination));
+                    float displacement=direction==0?dx*.16f:direction*Math.max(0,dx*direction);
+                    chatScroll.setTranslationX(Math.max(-chatScroll.getWidth(),Math.min(chatScroll.getWidth(),displacement)));
+                    if(!chatDragLogged&&Math.abs(chatScroll.getTranslationX())>dp(4)){
+                        chatDragLogged=true;
+                        android.util.Log.d("ClaudeUI","touch-drag workshop translation="+Math.round(chatScroll.getTranslationX()));
+                    }
+                }
+                public void end(float dx,boolean commit){
+                    if(chatDragToHistory){
+                        if(drawer!=null)settleHistory(commit&&!busy&&!loadingConversation);
+                    }else if(commit&&!busy&&!loadingConversation&&chatDragDestination!=null&&!workshop.equals(chatDragDestination)){
+                        float remaining=Math.max(0,chatScroll.getWidth()-Math.abs(chatScroll.getTranslationX()));
+                        select(chatDragDestination,remaining);
+                    }else restoreChatPosition();
+                    if(!commit)android.util.Log.d("ClaudeUI","touch-drag cancelled");
+                    chatDragToHistory=false;chatDragDestination=null;
+                }
+            });
         scroll.setOnTouchListener((v,event)->{
             int action=event.getActionMasked();
             if(action==android.view.MotionEvent.ACTION_DOWN){
@@ -631,7 +790,7 @@ public final class MainActivity extends Activity {
         });
         scroll.setFillViewport(true);
         LinearLayout root = column();
-        root.setPadding(dp(6),dp(12),dp(6),dp(12));
+        root.setPadding(dp(12),dp(10),dp(12),dp(10));
         scroll.addView(root);
         screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         connection = label("", 11);
@@ -659,14 +818,9 @@ public final class MainActivity extends Activity {
         root.addView(output);
         pick=button("Importer un modèle GGUF",v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         download = button("Bibliothèque Hugging Face", v -> showCatalog());
-        Button attachment=MobileChrome.icon(this,"attach","Joindre un document, une image ou un audio",false,v->{
-            if (busy) return;
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.setType("*/*");
-            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/*","application/json","image/*","audio/*","video/*"});
-            startActivityForResult(intent, 41);
-        });
-        attachment.setContentDescription("Joindre un document, une image ou un audio");
+        attachmentButton=MobileChrome.icon(this,"add-file","Joindre un document, une image ou un audio",false,v->showAttachmentMenu());
+        MobileChrome.configure(attachmentButton,MobileChrome.CONTAINER_HIGH,MobileChrome.TEXT,24);
+        attachmentButton.setPadding(0,0,0,0);
         speechAction = button("Modèle de transcription Vosk", v->{
             if(busy)return;
             File vocal=Attachments.speechModel(this);
@@ -693,7 +847,7 @@ public final class MainActivity extends Activity {
         composer.addView(state,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout actions=new LinearLayout(this);
         actions.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        actions.addView(attachment, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        actions.addView(attachmentButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams modelParams = new LinearLayout.LayoutParams(0, dp(48), 1);
         modelParams.setMargins(dp(6),0,dp(6),0);
         actions.addView(modelLabel, modelParams);
@@ -711,7 +865,7 @@ public final class MainActivity extends Activity {
         composer.addView(actions);
         composer.addView(connection,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1,-2);
-        composerParams.setMargins(0,dp(6),0,0);
+        composerParams.setMargins(dp(6),dp(4),dp(6),0);
         screen.addView(composer, composerParams);
         screen.setFocusableInTouchMode(true);
         screen.requestFocus();
@@ -719,9 +873,20 @@ public final class MainActivity extends Activity {
         videoPreview=new VideoView(this);root.addView(videoPreview,new LinearLayout.LayoutParams(-1,dp(220)));
         playMedia=button("Lire la création",v->play());root.addView(playMedia);
         saveMedia=button("Exporter la création",v->export());root.addView(saveMedia);
-        setContentView(screen);
+        setContentView(activitySurface);
+        // Configure system bars after the actual content view exists.
+        MobileInsets.install(getWindow(),screen,0,dp(2),0,dp(2));
         preview(null);
-        select(savedState == null ? "Texte" : savedState.getString("workshop", "Texte"));
+        if(savedState!=null){
+            String restored=savedState.getString("workshop","Texte");
+            if(SwipeNavigation.index(restored)>=0)workshop=restored;
+            for(String name:SwipeNavigation.WORKSHOPS){
+                if(name.equals(workshop))continue;
+                if(savedState.containsKey("workshop-thread-"+name))inactiveThreads.put(name,savedState.getString("workshop-thread-"+name));
+                if(savedState.containsKey("workshop-draft-"+name))inactiveDrafts.put(name,savedState.getString("workshop-draft-"+name,""));
+            }
+        }
+        select(workshop);
         if (savedState != null) {
             thread = savedState.getString("thread");
             if (thread != null) {
@@ -734,9 +899,12 @@ public final class MainActivity extends Activity {
             prompt.setText(savedState.getString("draft", ""));
             prompt.setSelection(prompt.length());
             if (savedState.getBoolean("exporting")) exporting = currentMedia;
+            String photo=savedState.getString("camera-capture","");
+            if(CameraAttachmentProvider.validName(photo))cameraCapture=new File(CameraAttachmentProvider.directory(this),photo);
         }
         refresh();
         refreshNetwork();
+        android.util.Log.d("ClaudeUI","native chat initialized");
         if(savedState!=null&&savedState.getBoolean("reopen-appearance"))ui.post(()->{if(!isDestroyed())showAppearanceSettings();});
     }
 
@@ -748,6 +916,12 @@ public final class MainActivity extends Activity {
         state.putString("draft", prompt.getText().subSequence(0, Math.min(prompt.length(), 6000)).toString());
         state.putBoolean("exporting", exporting != null);
         state.putBoolean("reopen-appearance",reopenAppearance);
+        if(cameraCapture!=null)state.putString("camera-capture",cameraCapture.getName());
+        for(String name:SwipeNavigation.WORKSHOPS){
+            if(name.equals(workshop))continue;
+            if(inactiveThreads.containsKey(name))state.putString("workshop-thread-"+name,inactiveThreads.get(name));
+            if(inactiveDrafts.containsKey(name))state.putString("workshop-draft-"+name,inactiveDrafts.get(name));
+        }
     }
     private Button speechAction;
 
@@ -911,7 +1085,8 @@ public final class MainActivity extends Activity {
     }
 
     private android.app.Dialog page(String title,boolean bottom,LinearLayout content,Runnable back){
-        android.app.Dialog dialog=new android.app.Dialog(this);
+        int theme="light".equals(chosenTheme)?R.style.ClaudeLightTheme:"oled".equals(chosenTheme)?R.style.ClaudeOledTheme:R.style.ClaudeTheme;
+        android.app.Dialog dialog=bottom?new android.app.Dialog(this):new android.app.Dialog(this,theme);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout shell=column();
         shell.setPadding(dp(16),dp(10),dp(16),dp(14));
@@ -924,7 +1099,10 @@ public final class MainActivity extends Activity {
             TextView heading=label(title,22);heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             heading.setPadding(dp(6),dp(5),dp(6),dp(10));shell.addView(heading);
         }else{
-            Runnable goBack=()->{dialog.dismiss();if(back!=null)back.run();};
+            Runnable goBack=()->{
+                dialog.dismiss();
+                if(back!=null){returningPage=true;try{back.run();}finally{returningPage=false;}}
+            };
             LinearLayout toolbar=new LinearLayout(this);toolbar.setGravity(android.view.Gravity.CENTER_VERTICAL);
             toolbar.setBackground(MobileChrome.round(this,28,MobileChrome.SURFACE));
             toolbar.setPadding(dp(4),0,dp(12),0);
@@ -948,14 +1126,145 @@ public final class MainActivity extends Activity {
         w.setBackgroundDrawableResource(android.R.color.transparent);
         w.setGravity(bottom?android.view.Gravity.BOTTOM:android.view.Gravity.FILL);
         w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if(!bottom){
+            w.setWindowAnimations(returningPage?R.style.ClaudeReturnMotion:R.style.ClaudePageMotion);
+            MobileInsets.install(w,shell,dp(8),dp(4),dp(8),dp(6));
+        }
         return dialog;
     }
 
     private void showFullPage(android.app.Dialog dialog){
         dialog.show();dialog.getWindow().setLayout(-1,-1);
-        dialog.getWindow().setStatusBarColor(MobileChrome.BACKGROUND);
-        dialog.getWindow().setNavigationBarColor(MobileChrome.BACKGROUND);
-        dialog.getWindow().getDecorView().setSystemUiVisibility(MobileChrome.light?(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR):0);
+    }
+
+    private View attachmentTile(String glyph,String title,boolean enabled,Runnable action){
+        LinearLayout tile=column();tile.setGravity(android.view.Gravity.CENTER);
+        tile.setPadding(dp(4),dp(14),dp(4),dp(12));tile.setMinimumHeight(dp(88));
+        tile.setBackground(MobileChrome.ripple(this,MobileChrome.CONTAINER,20));
+        tile.addView(MobileChrome.settingIcon(this,glyph),new LinearLayout.LayoutParams(dp(40),dp(40)));
+        TextView name=label(title,13);name.setGravity(android.view.Gravity.CENTER);
+        name.setPadding(0,dp(8),0,0);tile.addView(name);
+        name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.setContentDescription(title);tile.setFocusable(true);tile.setEnabled(enabled);
+        tile.setAlpha(enabled?1f:.55f);tile.setClickable(enabled);
+        if(enabled)tile.setOnClickListener(v->action.run());
+        return tile;
+    }
+    private void showAttachmentMenu(){
+        if(busy||loadingConversation)return;
+        android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
+        if(ime!=null)ime.hideSoftInputFromWindow(prompt.getWindowToken(),0);
+        prompt.clearFocus();
+        LinearLayout list=column();android.app.Dialog dialog=page("Ajouter à la discussion",true,list);
+        LinearLayout tiles=new LinearLayout(this);tiles.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        String[] glyphs={"camera","photo","file"},labels={"Appareil photo","Photos","Fichiers"};
+        Runnable[] actions={this::capturePhoto,()->chooseAttachment("image/*",null,true),
+            ()->chooseAttachment("*/*",new String[]{"text/*","application/json","application/xml"},false)};
+        boolean cameraAvailable=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(getPackageManager())!=null;
+        for(int i=0;i<labels.length;i++){
+            final Runnable action=actions[i];
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);
+            tiles.addView(attachmentTile(glyphs[i],labels[i],i!=0||cameraAvailable,()->{dialog.dismiss();action.run();}),lp);
+        }
+        list.addView(tiles,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout inputs=group(list,"Sources locales");
+        row(inputs,"mic","Audio et vidéo","Transcrire une piste avec Vosk sur cet appareil",()->{
+            dialog.dismiss();
+            if(!Attachments.speechModel(this).isDirectory()){
+                new android.app.AlertDialog.Builder(this).setTitle("Modèle de transcription requis")
+                    .setMessage("Installez un modèle vocal Vosk pour transcrire les fichiers audio et vidéo sans Internet.")
+                    .setPositiveButton("Importer le modèle",(a,b)->speechAction.performClick()).setNegativeButton("Annuler",null).show();return;
+            }
+            chooseAttachment("*/*",new String[]{"audio/*","video/*"},false);
+        });
+        row(inputs,"copy","Coller du texte","Ajouter le contenu du presse-papiers",()->{dialog.dismiss();pasteAttachment();});
+        personalNote(list,"Photos : extraction locale du texte. Fichiers : texte, JSON et XML. L’audio nécessite un modèle vocal installé.");
+        LinearLayout modes=group(list,"Ateliers");
+        String[] icons={"chat","browser","photo","video","music"};
+        for(int i=0;i<SwipeNavigation.WORKSHOPS.length;i++){
+            String name=SwipeNavigation.WORKSHOPS[i];
+            row(modes,icons[i],name,name.equals(workshop)?"Atelier actuel":"Ouvrir cet atelier",()->{dialog.dismiss();select(name);});
+        }
+        LinearLayout models=group(list,"Modèles");
+        row(models,"search","Bibliothèque Hugging Face","Découvrir un modèle local",()->{dialog.dismiss();showCatalog();});
+        dialog.show();
+        dialog.getWindow().setLayout(-1,Math.min(dp(690),getResources().getDisplayMetrics().heightPixels-dp(60)));
+    }
+    private void chooseAttachment(String type,String[] types,boolean photos){
+        if(busy||loadingConversation)return;
+        if(photos&&android.os.Build.VERSION.SDK_INT>=33){
+            try{
+                Intent photo=new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES);photo.setType("image/*");
+                startActivityForResult(photo,41);return;
+            }catch(android.content.ActivityNotFoundException ignored){}
+        }
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.setType(type);intent.addCategory(Intent.CATEGORY_OPENABLE);
+        if(types!=null)intent.putExtra(Intent.EXTRA_MIME_TYPES,types);
+        try{startActivityForResult(intent,41);}
+        catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"Sélecteur de fichiers indisponible.",Toast.LENGTH_SHORT).show();}
+    }
+    private void pasteAttachment(){
+        android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+        android.content.ClipData clip=clipboard==null?null:clipboard.getPrimaryClip();
+        CharSequence value=clip==null||clip.getItemCount()==0?null:clip.getItemAt(0).getText();
+        if(value==null||value.length()==0){state.setText("Aucun texte dans le presse-papiers.");return;}
+        if(value.length()+prompt.length()+1>6000){state.setText("Le texte dépasse la limite de 6 000 caractères.");return;}
+        if(prompt.length()>0)prompt.append("\n");
+        prompt.append(value);prompt.setSelection(prompt.length());state.setText("Texte ajouté.");
+    }
+    private void capturePhoto(){
+        if(busy||loadingConversation)return;
+        try{
+            File dir=CameraAttachmentProvider.directory(this);
+            if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cache photo inaccessible");
+            File[] old=dir.listFiles();
+            if(old!=null)for(File f:old)if(CameraAttachmentProvider.validName(f.getName())&&System.currentTimeMillis()-f.lastModified()>86400000L)f.delete();
+            File photo=new File(dir,"capture-"+java.util.UUID.randomUUID()+".jpg");
+            if(!photo.createNewFile())throw new IOException("Fichier photo inaccessible");
+            cameraCapture=photo;
+            Uri uri=CameraAttachmentProvider.uri(this,photo);
+            Intent intent=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(android.provider.MediaStore.EXTRA_OUTPUT,uri);
+            intent.setClipData(android.content.ClipData.newRawUri("Photo Claude",uri));
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            startActivityForResult(intent,CAPTURE_PHOTO);
+        }catch(Exception e){
+            if(cameraCapture!=null){removeCameraPhoto(cameraCapture);cameraCapture=null;}
+            state.setText("Appareil photo indisponible · "+e.getMessage());
+        }
+    }
+    private void removeCameraPhoto(File file){
+        try{revokeUriPermission(CameraAttachmentProvider.uri(this,file),Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);}catch(Exception ignored){}
+        file.delete();
+    }
+    private void importAttachment(Uri uri,File temporary){
+        if(busy||loadingConversation){if(temporary!=null)removeCameraPhoto(temporary);return;}
+        busy=true;cancelled.set(false);refresh();state.setText("Lecture locale en cours…");
+        worker.submit(()->{
+            try{
+                String mime=getContentResolver().getType(uri);String content;
+                if(temporary!=null||mime!=null&&mime.startsWith("image/"))content=Attachments.image(this,uri);
+                else if(mime!=null&&(mime.startsWith("audio/")||mime.startsWith("video/")))content=Attachments.audio(this,uri,cancelled::get);
+                else{
+                    try(InputStream in=getContentResolver().openInputStream(uri)){
+                        if(in==null)throw new IOException("Document inaccessible");
+                        ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buf=new byte[2048];int n;
+                        while((n=in.read(buf))!=-1){if(cancelled.get())throw new IOException("Import annulé");if(bytes.size()+n>24000)throw new IOException("Document trop long");bytes.write(buf,0,n);}
+                        content=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
+                    }
+                }
+                String added=content.trim();
+                if(added.isEmpty())throw new IOException("Aucun texte extrait.");
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    if(!cancelled.get()&&added.length()+prompt.length()+1<=6000){
+                        if(prompt.length()>0)prompt.append("\n");prompt.append(added);prompt.setSelection(prompt.length());finishJob("Pièce jointe intégrée.");
+                    }else finishJob("Import annulé ou contexte mobile dépassé (6 000 caractères).");
+                });
+            }catch(Exception e){runOnUiThread(()->finishJob("Pièce jointe · "+e.getMessage()));}
+            finally{if(temporary!=null)removeCameraPhoto(temporary);}
+        });
     }
 
     private void showModelMenu(){
@@ -1339,15 +1648,8 @@ public final class MainActivity extends Activity {
         String phase=active?updatePhase:version.equals(stagedUpdateVersion)&&!version.isEmpty()?"ready":"available";
         String detail=active?("downloading".equals(phase)?updatePercent+" %":"Contrôle de la signature"):"ready".equals(phase)?"APK téléchargé · contrôle avant installation":
             availableUpdate!=null&&version.equals(availableUpdate.version)?String.format(java.util.Locale.FRANCE,"%.1f Mo",availableUpdate.size/1000000.0):"";
-        if(!visible){
-            String status=checkingUpdate?"Recherche de la dernière version…":
-                !autoUpdates()?"Recherche automatique désactivée":
-                !version.isEmpty()?"Claude "+version+" · mise à jour ignorée":
-                !updateCheckError.isEmpty()?"Recherche indisponible · réessayer":
-                !hasInternetRoute()?"Hors ligne · rechercher plus tard":
-                updateChecked?"Claude "+installedVersion+" · à jour":"Claude "+installedVersion+" · vérifier";
-            updateBanner.renderStatus(status,!checkingUpdate);return;
-        }
+        refreshUpdateSettings(version);
+        if(!visible){updateBanner.setVisibility(View.GONE);return;}
         if(!active&&"available".equals(phase)&&signatureMismatch()){
             phase="incompatible";detail="Certificat Android différent · installation à vérifier";
         }
@@ -1390,18 +1692,38 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private String updateStatus(String version){
+        if(checkingUpdate)return "Recherche de la dernière version…";
+        if(!version.isEmpty())return "Claude "+version+" disponible"+(version.equals(getPreferences(0).getString("dismissed-update",""))?" · ignorée":"");
+        if(!updateCheckError.isEmpty())return "Recherche indisponible · "+updateCheckError;
+        if(!hasInternetRoute())return "Hors ligne · rechercher plus tard";
+        if(updateChecked)return "Claude "+installedVersion+" · à jour";
+        if(!autoUpdates())return "Recherche automatique désactivée";
+        return "Vérification disponible";
+    }
+    private void refreshUpdateSettings(String version){
+        if(updateSettingsStatus!=null){
+            String status=updateStatus(version);
+            if(!status.contentEquals(updateSettingsStatus.getText()))updateSettingsStatus.setText(status);
+        }
+        if(updateOfferRow!=null)updateOfferRow.setVisibility(version.isEmpty()?View.GONE:View.VISIBLE);
+    }
     private void showUpdates(){
         if(busy)return;
         LinearLayout list=column();android.app.Dialog dialog=page("Mises à jour",false,list,this::showSettingsPage);
         LinearLayout app=group(list,"Version installée");
         TextView version=label("Claude "+installedVersion,22);version.setPadding(dp(16),dp(14),dp(16),dp(14));app.addView(version);
         LinearLayout actions=group(list,"Rechercher et installer");
-        row(actions,"refresh","Rechercher une mise à jour","Afficher la dernière version en bannière",()->{dialog.dismiss();checkForUpdate();});
-        String candidate=bannerVersion();
-        if(!candidate.isEmpty())row(actions,"update","Claude "+candidate,"Afficher la bannière de cette version",()->{
+        updateSettingsDialog=dialog;
+        updateSettingsStatus=MobileChrome.caption(this,updateStatus(bannerVersion()),13);
+        updateSettingsStatus.setPadding(dp(16),dp(10),dp(16),dp(8));app.addView(updateSettingsStatus);
+        row(actions,"refresh","Rechercher une mise à jour","Vérifier la dernière release",()->checkForUpdate());
+        updateOfferRow=MobileChrome.row(this,"update","Afficher la bannière","Ouvrir la mise à jour disponible",()->{
             getPreferences(0).edit().remove("dismissed-update").apply();refreshUpdateBanner();dialog.dismiss();
         });
-        if(!updateCheckError.isEmpty())personalNote(list,"Dernière recherche : "+updateCheckError);
+        actions.addView(updateOfferRow,new LinearLayout.LayoutParams(-1,-2));
+        refreshUpdateSettings(bannerVersion());
+        dialog.setOnDismissListener(d->{if(updateSettingsDialog==d){updateSettingsDialog=null;updateSettingsStatus=null;updateOfferRow=null;}});
         if(ReleaseUpdate.hasStaged(this))row(actions,"download","Installer la mise à jour téléchargée","Vérifier l’APK avant installation",()->{dialog.dismiss();installVerifiedUpdate();});
         LinearLayout preferences=group(list,"Préférences");
         personalSwitch(preferences,"update","Recherche automatique",autoUpdates(),enabled->{
@@ -1410,7 +1732,7 @@ public final class MainActivity extends Activity {
             if(enabled){nextAutomaticCheck=0;requestUpdateCheck(false);}
             else refreshUpdateBanner();
         });
-        TextView info=MobileChrome.caption(this,"Vérification au démarrage, au retour du réseau et pendant l’utilisation. Aucun téléchargement ni installation automatique.",13);
+        TextView info=MobileChrome.caption(this,"Vérification au démarrage, au retour du réseau et pendant l’utilisation. La bannière apparaît uniquement pour une nouvelle version. Aucun téléchargement ni installation automatique.",13);
         info.setPadding(dp(10),dp(13),dp(10),0);list.addView(info);
         showFullPage(dialog);
     }
@@ -1612,7 +1934,7 @@ public final class MainActivity extends Activity {
         LinearLayout container=column();
         container.setPadding(dp(4),dp(4),dp(4),dp(4));
         container.setBackgroundColor(Color.TRANSPARENT);
-        String[] names={"Texte","Code","Image","Vidéo","Musique"};
+        String[] names=SwipeNavigation.WORKSHOPS;
         for(int start=0;start<names.length;start+=3){
             LinearLayout bar=new LinearLayout(this);
             bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1632,7 +1954,7 @@ public final class MainActivity extends Activity {
     }
 
     private Button workshopButton(String title, int highlight, int base) {
-        Button tab = button(title, view -> { select(title); drawer.dismiss(); });
+        Button tab = button(title, view -> { if(!busy&&!loadingConversation){select(title);closeHistoryNow();} });
         tab.setMinHeight(dp(48));
         tab.setMinimumHeight(dp(48));
         tab.setPadding(dp(8), dp(7), dp(8), dp(7));
@@ -1655,10 +1977,36 @@ public final class MainActivity extends Activity {
         return surface;
     }
 
-    private void select(String selected) {
+    private void restoreChatPosition(){
+        if(chatScroll==null)return;
+        chatScroll.animate().cancel();
+        chatScroll.setAlpha(1f);
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            chatScroll.animate().translationX(0f).setDuration(150)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f)).start();
+        }else chatScroll.setTranslationX(0f);
+    }
+    private void select(String selected){select(selected,-1f);}
+    private void select(String selected,float entryDistance) {
+        if(SwipeNavigation.index(selected)<0)return;
         boolean changed=!workshop.equals(selected);
-        if(changed)newConversation();
+        int direction=Integer.compare(SwipeNavigation.index(selected),SwipeNavigation.index(workshop));
+        if(changed){
+            if(busy||loadingConversation)return;
+            inactiveThreads.put(workshop,thread);
+            inactiveDrafts.put(workshop,prompt.getText().toString());
+            newConversation();
+        }
         workshop=selected;code=selected.equals("Code");
+        if(changed){
+            thread=inactiveThreads.remove(selected);
+            String draft=inactiveDrafts.remove(selected);
+            if(draft!=null){prompt.setText(draft);prompt.setSelection(prompt.length());}
+            if(thread!=null){
+                renderMessages();
+                if(media()){File file=new File(creation(thread),"creation."+MediaWorkshop.extension(workshop));if(file.isFile())preview(file);}
+            }
+        }
         for(java.util.Map.Entry<String,Button> tab:tabs.entrySet()){
             tab.getValue().setSelected(selected.equals(tab.getKey()));tab.getValue().setEnabled(!busy);
         }
@@ -1666,12 +2014,13 @@ public final class MainActivity extends Activity {
         prompt.setHint(hint);
         if (thread == null) conversationTitle.setText(workshop);
         updateWelcome();
-        if(changed&&emptyState.getVisibility()==View.VISIBLE){
-            emptyState.animate().cancel();
-            emptyState.setAlpha(1f);
+        if(changed&&chatScroll!=null){
+            chatScroll.animate().cancel();chatScroll.setAlpha(1f);chatScroll.setTranslationX(0);
             if(android.animation.ValueAnimator.areAnimatorsEnabled()){
-                emptyState.setAlpha(.72f);
-                emptyState.animate().alpha(1f).setDuration(150).start();
+                float distance=entryDistance>=0f?entryDistance:Math.min(dp(116),chatScroll.getWidth()*.30f);
+                chatScroll.setTranslationX(direction*distance);
+                chatScroll.animate().translationX(0).setDuration(210)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
             }
         }
     }
@@ -1710,7 +2059,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)releaseModelSoon();}
     @Override public void onLowMemory(){super.onLowMemory();releaseModelSoon();}
-    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(!busy&&!loadingConversation&&((nativeReady&&model!=null)||(!media()&&personal!=null&&personal.handles(prompt.getText().toString()))));pick.setEnabled(!busy);download.setEnabled(!busy);stop.setEnabled(busy);select(workshop);refreshUpdateBanner();if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
+    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(!busy&&!loadingConversation&&((nativeReady&&model!=null)||(!media()&&personal!=null&&personal.handles(prompt.getText().toString()))));pick.setEnabled(!busy);download.setEnabled(!busy);if(attachmentButton!=null)attachmentButton.setEnabled(!busy&&!loadingConversation);stop.setEnabled(busy);select(workshop);refreshUpdateBanner();if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
         if(req==IMPORT_SKILL||req==IMPORT_PLUGIN){
             if(result==RESULT_OK&&data!=null&&data.getData()!=null)importPersonal(data.getData(),req==IMPORT_SKILL?"skills":"plugins");
@@ -1738,24 +2087,29 @@ public final class MainActivity extends Activity {
                 }catch(Exception e){ui.post(()->finishJob("Export impossible · "+e.getMessage()));}
             });return;
         }
-        if((req==41||req==42)&&result==RESULT_OK&&data!=null&&data.getData()!=null&&!busy){
-        Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Lecture locale en cours…");
-        worker.submit(()->{try{
-            if(req==42){Attachments.installSpeech(this,uri,cancelled::get);runOnUiThread(()->finishJob("Modèle vocal installé."));return;}
-            String mime=getContentResolver().getType(uri);String content;
-            if(mime!=null&&mime.startsWith("image/"))content=Attachments.image(this,uri);
-            else if(mime!=null&&(mime.startsWith("audio/")||mime.startsWith("video/")))content=Attachments.audio(this,uri,cancelled::get);
-            else try(InputStream in=getContentResolver().openInputStream(uri)){
-                if(in==null)throw new IOException("Document inaccessible");
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buf=new byte[2048];int n;
-                while((n=in.read(buf))!=-1){if(bytes.size()+n>24000)throw new IOException("Document trop long");bytes.write(buf,0,n);}
-                content=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
+        if(req==CAPTURE_PHOTO){
+            File photo=cameraCapture;cameraCapture=null;
+            if(photo!=null){
+                if(result==RESULT_OK&&photo.length()>0)importAttachment(CameraAttachmentProvider.uri(this,photo),photo);
+                else{removeCameraPhoto(photo);if(result==RESULT_OK)state.setText("Aucune photo reçue.");}
             }
-            String added=content.trim();
-            if(added.isEmpty())throw new IOException("Aucun texte extrait.");
-            runOnUiThread(()->{if(isDestroyed())return;if(!cancelled.get()&&added.length()+prompt.length()+1<=6000){prompt.append("\n"+added);finishJob("Pièce jointe intégrée.");}else finishJob("Import annulé ou contexte mobile dépassé (6 000 caractères).");});
-        }catch(Exception e){runOnUiThread(()->finishJob("Pièce jointe · "+e.getMessage()));}});return;
-    }if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;releaseModelSoon();model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
+            return;
+        }
+        if(req==41){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)importAttachment(data.getData(),null);
+            return;
+        }
+        if(req==42){
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&!busy){
+                Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import du modèle vocal…");
+                worker.submit(()->{
+                    try{Attachments.installSpeech(this,uri,cancelled::get);runOnUiThread(()->finishJob("Modèle vocal installé."));}
+                    catch(Exception e){runOnUiThread(()->finishJob("Modèle vocal · "+e.getMessage()));}
+                });
+            }
+            return;
+        }
+        if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;releaseModelSoon();model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
     private void runPersonalCommand(String q){
         final String kind=workshop,next=thread==null?java.util.UUID.randomUUID().toString():thread;
         busy=true;cancelled.set(false);refresh();state.setText("Outil local…");
@@ -1869,6 +2223,8 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         cancelled.set(true);
         foreground=false;unregisterUpdateNetwork();
+        if(drawer!=null)closeHistoryNow();
+        if(chatScroll!=null)chatScroll.animate().cancel();
         closeWebServer();
         updateChecks.shutdownNow();
         clearFollow();
