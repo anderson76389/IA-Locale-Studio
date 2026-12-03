@@ -402,7 +402,7 @@ public final class MainActivity extends Activity {
     }
 
     private void history() {
-        if (busy) return;
+        if (busy||drawer!=null&&drawer.isShowing()) return;
         drawer = new android.app.Dialog(this);
         SwipeNavigation.Surface panel = new SwipeNavigation.Surface(this);
         GradientDrawable drawerSurface=MobileChrome.round(this,24,MobileChrome.SURFACE);
@@ -1558,7 +1558,10 @@ public final class MainActivity extends Activity {
         return "Vérification disponible";
     }
     private void refreshUpdateSettings(String version){
-        if(updateSettingsStatus!=null)updateSettingsStatus.setText(updateStatus(version));
+        if(updateSettingsStatus!=null){
+            String status=updateStatus(version);
+            if(!status.contentEquals(updateSettingsStatus.getText()))updateSettingsStatus.setText(status);
+        }
         if(updateOfferRow!=null)updateOfferRow.setVisibility(version.isEmpty()?View.GONE:View.VISIBLE);
     }
     private void showUpdates(){
@@ -1835,7 +1838,7 @@ public final class MainActivity extends Activity {
         boolean changed=!workshop.equals(selected);
         int direction=Integer.compare(SwipeNavigation.index(selected),SwipeNavigation.index(workshop));
         if(changed){
-            if(busy)return;
+            if(busy||loadingConversation)return;
             inactiveThreads.put(workshop,thread);
             inactiveDrafts.put(workshop,prompt.getText().toString());
             newConversation();

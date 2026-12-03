@@ -136,8 +136,85 @@ first=wait_visible("Historique","Choisir un modèle ▾")
 assert "Vérifier les mises à jour" not in first
 print("PASS: live update check in settings, no permanent banner:",result,flush=True)
 capture("01-chat-compact")
+
+def display_size():
+    return tuple(map(int,re.findall(r"(\d+)x(\d+)",adb("shell","wm","size"))[-1]))
+
+def swipe_across(direction,y_fraction=.35,from_edge=False):
+    width,height=display_size()
+    left=int(width*(.10 if from_edge else .20));right=int(width*.80)
+    x1,x2=(left,right) if direction>0 else (right,left)
+    y=int(height*y_fraction)
+    adb("shell","input","swipe",str(x1),str(y),str(x2),str(y),"280")
+
+def put_draft(value):
+    editor=next(node for node in view().values() if node["class"]=="android.widget.EditText")
+    tap(editor)
+    adb("shell","input","text",value.replace(" ","%s"))
+    adb("shell","input","keyevent","4")
+
+# The chat uses the current display dimensions, not a centered narrow phone
+# canvas. Keep controls clear of the actual status and navigation bars.
+width,height=display_size()
+l,t,r,b=map(int,re.findall(r"\d+",first["Historique"]["bounds"]))
+assert l<=width*.10 and t<height*.12,first
+l,t,r,b=map(int,re.findall(r"\d+",first["Nouvelle discussion"]["bounds"]))
+assert r>=width*.90,first
+l,t,r,b=map(int,re.findall(r"\d+",first["Générer localement"]["bounds"]))
+assert r>=width*.88 and b>height*.80 and b<=height,first
+put_draft("Brouillon Texte")
+swipe_across(-1)
+wait_visible("Code","Qu'allons-nous coder ?")
+assert "Brouillon Texte" not in view()
+put_draft("Brouillon Code")
+swipe_across(-1)
+wait_visible("Image","Imagine ton illustration")
+swipe_across(-1)
+wait_visible("Vidéo","Crée une scène animée")
+swipe_across(-1)
+wait_visible("Musique","Compose une mélodie")
+swipe_across(-1)
+wait_visible("Musique")
+swipe_across(1)
+wait_visible("Vidéo")
+swipe_across(1)
+wait_visible("Image")
+swipe_across(1)
+wait_visible("Code","Brouillon Code")
+tap(view()["Nouvelle discussion"])
+swipe_across(1)
+wait_visible("Texte","Brouillon Texte")
+tap(view()["Nouvelle discussion"])
+width,height=display_size()
+adb("shell","input","swipe",str(width//2),str(int(height*.30)),str(width//2),str(int(height*.65)),"350")
+wait_visible("Texte")
+assert "Conversations" not in view()
+swipe_across(1,from_edge=True)
+wait_visible("Conversations","Paramètres")
+capture("16-tiroir-horizontal")
+# Use coordinates within the drawer, not the underlying screen.
+adb("shell","input","swipe",str(int(width*.57)),str(int(height*.60)),str(int(width*.13)),str(int(height*.60)),"280")
+wait_visible("Claude","Historique","Générer localement")
+assert "Conversations" not in view()
+print("PASS: horizontal gestures through five workshops, preserved independent drafts, vertical scroll and history drawer",flush=True)
+
+tap(view()["Joindre un document, une image ou un audio"])
+menu=wait_visible("Ajouter à la discussion","Appareil photo","Photos","Fichiers","Audio et vidéo","Coller du texte")
+capture("17-menu-pieces-jointes")
+tap(menu["Fichiers"])
+deadline=time.monotonic()+15
+picker=False
+while time.monotonic()<deadline:
+    activities=adb("shell","dumpsys","activity","activities")
+    if any("documentsui" in l.lower() for l in activities.splitlines() if "ResumedActivity" in l or "topResumedActivity" in l):
+        picker=True;break
+    time.sleep(.5)
+assert picker,"The file action did not launch Android's document picker"
+adb("shell","input","keyevent","4")
+wait_visible("Claude","Historique","Joindre un document, une image ou un audio")
+print("PASS: edge-to-edge controls, attachment menu and real Android file picker",flush=True)
 reset_frames()
-tap(first["Choisir un modèle ▾"])
+tap(wait_visible("Choisir un modèle ▾")["Choisir un modèle ▾"])
 sheet=view()
 require_visible(sheet,"Importer un modèle GGUF","Bibliothèque Hugging Face","Tester hors ligne")
 capture("02-modele")

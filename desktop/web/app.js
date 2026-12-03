@@ -57,7 +57,7 @@ async function checkUpdate(automatic=false){
   $('update-download').hidden=!offer.available;
   if(!automatic){savePreference('dismissed-update','');}
   updateMessage(offer.available?'Claude '+offer.latest+' disponible ('+(offer.size/1e6).toFixed(1)+' Mo).':'Claude est à jour.');
- }catch(e){updateCheckError=e.message;checkedVersion='';if(!automatic)updateMessage(e.message+' — les fonctions locales restent disponibles.')}
+ }catch(e){updateCheckError=e.message;checkedVersion='';updateMessage('Recherche indisponible : '+e.message+' — les fonctions locales restent disponibles.')}
  finally{
   updateWorking=false;updateChecking=false;
   autoUpdateNext=Date.now()+(updateCheckError?90000:1800000);scheduleAutoCheck();
