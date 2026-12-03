@@ -22,6 +22,23 @@ jobs:
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
+      - name: Vérifier la configuration de signature permanente
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          IA_ANDROID_KEYSTORE_B64: ${{ secrets.IA_ANDROID_KEYSTORE_B64 }}
+          IA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.IA_ANDROID_KEYSTORE_PASSWORD }}
+          IA_ANDROID_KEY_ALIAS: ${{ secrets.IA_ANDROID_KEY_ALIAS }}
+          IA_ANDROID_KEY_PASSWORD: ${{ secrets.IA_ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in IA_ANDROID_KEYSTORE_B64 IA_ANDROID_KEYSTORE_PASSWORD IA_ANDROID_KEY_ALIAS IA_ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Secret de signature manquant : $name"
+              exit 1
+            fi
+          done
+          echo "Les quatre secrets de signature sont présents."
       - name: Vérifier le verrouillage du logo
         run: |
           python3 tests/check_branding.py
@@ -70,7 +87,7 @@ jobs:
           export IA_VERSION_CODE=$((1000000 + GITHUB_RUN_NUMBER))
           export IA_VERSION_NAME="0.2.${GITHUB_RUN_NUMBER}"
           gradle --no-daemon --max-workers=2 :app:assembleDebug
-      - name: Signature de publication (si configurée)
+      - name: Signature de publication permanente
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           IA_ANDROID_KEYSTORE_B64: ${{ secrets.IA_ANDROID_KEYSTORE_B64 }}
@@ -82,8 +99,8 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           if [[ -z "$IA_ANDROID_KEYSTORE_B64" ]]; then
-            echo "::warning::Clé de publication absente, APK debug uniquement."
-            exit 0
+            echo "::error::Clé de publication absente : aucune release Android debug ne sera publiée."
+            exit 1
           fi
           : "${IA_ANDROID_KEYSTORE_PASSWORD:?secret manquant}"
           : "${IA_ANDROID_KEY_ALIAS:?secret manquant}"
