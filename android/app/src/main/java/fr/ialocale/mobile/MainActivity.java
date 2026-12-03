@@ -102,6 +102,9 @@ public final class MainActivity extends Activity {
     private final java.util.Map<String,String> inactiveDrafts=new java.util.HashMap<>();
     private boolean returningPage;
     private Button attachmentButton;
+    private TextView updateSettingsStatus;
+    private View updateOfferRow;
+    private android.app.Dialog updateSettingsDialog;
     private static final int CAPTURE_PHOTO=47;
     private File cameraCapture;
     private final java.util.Map<String,Button> tabs=new java.util.LinkedHashMap<>();
@@ -1501,15 +1504,8 @@ public final class MainActivity extends Activity {
         String phase=active?updatePhase:version.equals(stagedUpdateVersion)&&!version.isEmpty()?"ready":"available";
         String detail=active?("downloading".equals(phase)?updatePercent+" %":"Contrôle de la signature"):"ready".equals(phase)?"APK téléchargé · contrôle avant installation":
             availableUpdate!=null&&version.equals(availableUpdate.version)?String.format(java.util.Locale.FRANCE,"%.1f Mo",availableUpdate.size/1000000.0):"";
-        if(!visible){
-            String status=checkingUpdate?"Recherche de la dernière version…":
-                !autoUpdates()?"Recherche automatique désactivée":
-                !version.isEmpty()?"Claude "+version+" · mise à jour ignorée":
-                !updateCheckError.isEmpty()?"Recherche indisponible · réessayer":
-                !hasInternetRoute()?"Hors ligne · rechercher plus tard":
-                updateChecked?"Claude "+installedVersion+" · à jour":"Claude "+installedVersion+" · vérifier";
-            updateBanner.renderStatus(status,!checkingUpdate);return;
-        }
+        refreshUpdateSettings(version);
+        if(!visible){updateBanner.setVisibility(View.GONE);return;}
         if(!active&&"available".equals(phase)&&signatureMismatch()){
             phase="incompatible";detail="Certificat Android différent · installation à vérifier";
         }
@@ -1552,18 +1548,35 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private String updateStatus(String version){
+        if(checkingUpdate)return "Recherche de la dernière version…";
+        if(!version.isEmpty())return "Claude "+version+" disponible"+(version.equals(getPreferences(0).getString("dismissed-update",""))?" · ignorée":"");
+        if(!updateCheckError.isEmpty())return "Recherche indisponible · "+updateCheckError;
+        if(!hasInternetRoute())return "Hors ligne · rechercher plus tard";
+        if(updateChecked)return "Claude "+installedVersion+" · à jour";
+        if(!autoUpdates())return "Recherche automatique désactivée";
+        return "Vérification disponible";
+    }
+    private void refreshUpdateSettings(String version){
+        if(updateSettingsStatus!=null)updateSettingsStatus.setText(updateStatus(version));
+        if(updateOfferRow!=null)updateOfferRow.setVisibility(version.isEmpty()?View.GONE:View.VISIBLE);
+    }
     private void showUpdates(){
         if(busy)return;
         LinearLayout list=column();android.app.Dialog dialog=page("Mises à jour",false,list,this::showSettingsPage);
         LinearLayout app=group(list,"Version installée");
         TextView version=label("Claude "+installedVersion,22);version.setPadding(dp(16),dp(14),dp(16),dp(14));app.addView(version);
         LinearLayout actions=group(list,"Rechercher et installer");
-        row(actions,"refresh","Rechercher une mise à jour","Afficher la dernière version en bannière",()->{dialog.dismiss();checkForUpdate();});
-        String candidate=bannerVersion();
-        if(!candidate.isEmpty())row(actions,"update","Claude "+candidate,"Afficher la bannière de cette version",()->{
+        updateSettingsDialog=dialog;
+        updateSettingsStatus=MobileChrome.caption(this,updateStatus(bannerVersion()),13);
+        updateSettingsStatus.setPadding(dp(16),dp(10),dp(16),dp(8));app.addView(updateSettingsStatus);
+        row(actions,"refresh","Rechercher une mise à jour","Vérifier la dernière release",()->checkForUpdate());
+        updateOfferRow=MobileChrome.row(this,"update","Afficher la bannière","Ouvrir la mise à jour disponible",()->{
             getPreferences(0).edit().remove("dismissed-update").apply();refreshUpdateBanner();dialog.dismiss();
         });
-        if(!updateCheckError.isEmpty())personalNote(list,"Dernière recherche : "+updateCheckError);
+        actions.addView(updateOfferRow,new LinearLayout.LayoutParams(-1,-2));
+        refreshUpdateSettings(bannerVersion());
+        dialog.setOnDismissListener(d->{if(updateSettingsDialog==d){updateSettingsDialog=null;updateSettingsStatus=null;updateOfferRow=null;}});
         if(ReleaseUpdate.hasStaged(this))row(actions,"download","Installer la mise à jour téléchargée","Vérifier l’APK avant installation",()->{dialog.dismiss();installVerifiedUpdate();});
         LinearLayout preferences=group(list,"Préférences");
         personalSwitch(preferences,"update","Recherche automatique",autoUpdates(),enabled->{
@@ -1572,7 +1585,7 @@ public final class MainActivity extends Activity {
             if(enabled){nextAutomaticCheck=0;requestUpdateCheck(false);}
             else refreshUpdateBanner();
         });
-        TextView info=MobileChrome.caption(this,"Vérification au démarrage, au retour du réseau et pendant l’utilisation. Aucun téléchargement ni installation automatique.",13);
+        TextView info=MobileChrome.caption(this,"Vérification au démarrage, au retour du réseau et pendant l’utilisation. La bannière apparaît uniquement pour une nouvelle version. Aucun téléchargement ni installation automatique.",13);
         info.setPadding(dp(10),dp(13),dp(10),0);list.addView(info);
         showFullPage(dialog);
     }

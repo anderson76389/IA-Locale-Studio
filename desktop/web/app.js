@@ -16,13 +16,7 @@ function renderUpdateBanner(){
  const ready=!!updateStaged&&version===updateStaged&&!active;
  const visible=!!version&&(active||preference('dismissed-update')!==version);
  $('update-banner').hidden=!visible;
- $('update-status-strip').hidden=visible;
- if(!visible){
-  const summary=updateChecking?'Recherche de la dernière version…':!$('update-auto').checked?'Recherche automatique désactivée':version?'Claude '+version+' · mise à jour ignorée':updateCheckError?'Recherche indisponible · réessayer':checkedVersion?'Claude '+checkedVersion+' · à jour':'Vérifier les mises à jour';
-  $('update-strip-text').textContent=summary;
-  $('update-strip-check').disabled=updateWorking;
-  return;
- }
+ if(!visible)return;
  $('banner-title').textContent=active?'Mise à jour en cours':ready?'Mise à jour téléchargée':'Mise à jour disponible';
  $('banner-detail').textContent='Claude '+version+' · '+(active?(job.progress||job.text||'Vérification…'):ready?'Prête à installer':updateError||((updateOffer?.size||0)/1e6).toFixed(1)+' Mo');
  $('banner-action').textContent=active?'Téléchargement…':ready?'Installer et redémarrer':'Télécharger';
@@ -208,7 +202,7 @@ function autoCheck(){
  void checkUpdate(true)
 }
 $('update-check').onclick=()=>checkUpdate(false);
-$('update-strip-check').onclick=()=>checkUpdate(false);
+
 $('update-download').onclick=downloadUpdate;
 $('update-apply').onclick=applyUpdate;
 $('banner-action').onclick=()=>updateStaged&&candidateVersion()===updateStaged?applyUpdate():downloadUpdate();

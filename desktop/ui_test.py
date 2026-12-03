@@ -38,8 +38,8 @@ def run():
             line=server.stdout.readline();url=line.split('http://localhost:')[1].strip();url='http://127.0.0.1:'+url;wait_url(url)
             with sync_playwright() as p:
                 browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),args=['--no-sandbox']);page=browser.new_page(accept_downloads=True);errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.route('**/api/update/check',lambda route:route.fulfill(json={'current':'0.2.40','latest':'0.2.40','available':False,'size':7400000}));page.goto(url);page.locator('#models option[value="local:1"]').wait_for(state='attached')
-                expect(page.locator('#update-status-strip')).to_be_visible()
-                expect(page.locator('#update-strip-check')).to_be_visible()
+                expect(page.locator('#update-banner')).to_be_hidden()
+                assert page.locator('#update-status-strip').count()==0
                 tab_bar = page.get_by_role('navigation', name='Création')
                 expect(tab_bar.get_by_role('button', pressed=True)).to_have_text('✎Texte')
                 assert 'blur(' in tab_bar.evaluate('(bar) => getComputedStyle(bar).backdropFilter')

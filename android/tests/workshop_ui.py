@@ -112,19 +112,29 @@ assert "Status: ok" in launch, launch
 first = view()
 assert "Claude" in first, "Le nom fixe Claude est absent"
 require_visible(first,"Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
-# The compact control is present even when no newer release exists.
-wait_visible("Vérifier les mises à jour")
-# Observe actual metadata lookup, not just an already staged APK.
-tap(wait_visible("Vérifier les mises à jour")["Vérifier les mises à jour"])
+# Only actual offers occupy the home screen. The current build is
+# newer than the last published release during CI.
+assert "Vérifier les mises à jour" not in first,first
+assert "Mises à jour" not in first,first
+assert "Mise à jour disponible" not in first,first
+# Inspect actual metadata lookup in Settings, not via a permanently pinned banner.
+tap(first["Historique"])
+tap(wait_visible("Paramètres")["Paramètres"])
+tap(scroll_find("Mises à jour"))
+tap(wait_visible("Rechercher une mise à jour")["Rechercher une mise à jour"])
 deadline=time.monotonic()+70
 result=""
 while time.monotonic()<deadline:
     rows=view()
-    result=next((x for x in rows if " · à jour" in x or "Recherche indisponible" in x or "Hors ligne · rechercher plus tard" in x or x=="Mise à jour disponible"),"")
+    result=next((x for x in rows if " · à jour" in x or "Recherche indisponible" in x or "Hors ligne · rechercher plus tard" in x or x.endswith(" disponible") and x.startswith("Claude ")),"")
     if result:break
     time.sleep(.5)
 assert result,"No visible result or explicit failure after metadata lookup"
-print("PASS: live update lookup exposes result or network error:",result,flush=True)
+tap(wait_visible("Retour")["Retour"])
+tap(wait_visible("Paramètres","Retour")["Retour"])
+first=wait_visible("Historique","Choisir un modèle ▾")
+assert "Vérifier les mises à jour" not in first
+print("PASS: live update check in settings, no permanent banner:",result,flush=True)
 capture("01-chat-compact")
 reset_frames()
 tap(first["Choisir un modèle ▾"])

@@ -182,13 +182,7 @@
 .assistant-category summary>.setting-icon,.settings-details summary>.setting-icon{margin:0 8px 0 5px}
 .settings-actions button .setting-icon,.settings-row button .setting-icon{width:17px;height:17px;margin-right:6px}
 .settings-row label>.setting-icon{width:16px;height:16px;margin-right:4px}
-.update-status-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:1160px;margin:auto;padding:2px 16px 3px;color:var(--muted);font-size:12px}
-.update-status-strip[hidden]{display:none}
-.update-status-strip>span{display:flex;align-items:center;gap:7px;min-width:0}
-.update-status-strip .setting-icon{width:16px;height:16px}
-#update-strip-check{padding:4px 10px;min-height:32px;flex:none}
-@media(max-height:500px){.update-status-strip{padding:0 12px}#update-strip-check{min-height:28px;padding:2px 8px}}
-
+@media(max-height:500px){
 /* Same pictogram vocabulary and tonal palette as the native Android settings. */
 :root{--icon-lavender:#c7b9f4;--icon-lavender-bg:#39334b;--icon-blue:#9ed5eb;--icon-blue-bg:#243b48;--icon-green:#a0daba;--icon-green-bg:#253c34;--icon-gold:#f0cc91;--icon-gold-bg:#493b2c;--icon-red:#ffb2b7;--icon-red-bg:#482e35}
 :root[data-theme=light]{--icon-lavender:#60468e;--icon-lavender-bg:#e0d6f4;--icon-blue:#285f74;--icon-blue-bg:#d9ecf4;--icon-green:#236b50;--icon-green-bg:#daefe4;--icon-gold:#80520c;--icon-gold-bg:#f6e8d0;--icon-red:#9e3f47;--icon-red-bg:#f5e0e3}
