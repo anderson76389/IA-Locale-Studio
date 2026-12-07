@@ -3,12 +3,15 @@ import http.server, threading, json, subprocess, tempfile, time, urllib.request,
 from playwright.sync_api import expect, sync_playwright
 import os
 class Engine(http.server.BaseHTTPRequestHandler):
+    submitted=[]
     def log_message(self,*args): pass
     def send(self,data):
         self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(data).encode())
     def do_GET(self):
         if self.path=='/api/tags':self.send({'models':[{'name':'local:1','size':4000000000,'details':{'format':'gguf'}}]})
         elif self.path=='/system_stats':self.send({'system':{},'devices':[]})
+        elif self.path=='/object_info/CheckpointLoaderSimple':
+            self.send({'CheckpointLoaderSimple':{'input':{'required':{'ckpt_name':[['fixture.safetensors','unsafe.ckpt']]}}}})
         elif self.path.startswith('/history/'):
             outputs = [{'filename': 'out.' + suffix, 'type': 'output', 'subfolder': ''}
                        for suffix in ('png', 'mp4', 'wav')]
@@ -20,7 +23,8 @@ class Engine(http.server.BaseHTTPRequestHandler):
         data=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))))
         if self.path=='/api/chat':
             self.send_response(200);self.end_headers();self.wfile.write(b'{"message":{"content":"Bonjour test"},"done":true,"eval_count":2,"eval_duration":1000000000}\n')
-        elif self.path=='/prompt':self.send({'prompt_id':'test'})
+        elif self.path=='/prompt':
+            Engine.submitted.append(data['prompt']);self.send({'prompt_id':'test'})
         else:self.send_error(404)
 def wait_url(url):
     for _ in range(100):
@@ -122,6 +126,27 @@ def run():
                     page.locator('#generate').click()
                     expect(page.locator('#files')).to_contain_text(f'creation-001.{suffix}', timeout=10000)
                     print(f'PASS atelier {kind} avec moteur simulé')
+                page.locator('button[data-kind=image]').click()
+                page.locator('#image-preset-mode').check()
+                expect(page.locator('#workflow-file-controls')).to_be_hidden()
+                page.locator('#image-checkpoints-refresh').click()
+                expect(page.locator('#image-checkpoint option[value="fixture.safetensors"]')).to_have_count(1)
+                expect(page.locator('#image-checkpoint option[value="unsafe.ckpt"]')).to_have_count(0)
+                page.locator('#image-checkpoint').select_option('fixture.safetensors')
+                page.locator('#image-size').select_option('768')
+                page.locator('#trusted').check()
+                page.locator('#prompt').fill('Landscape test')
+                old_count=len(Engine.submitted)
+                page.locator('#generate').click()
+                expect(page.locator('#files')).to_contain_text('creation-001.png',timeout=15000)
+                assert len(Engine.submitted)==old_count+1
+                graph=Engine.submitted[-1]
+                assert len(graph)==7 and graph['2']['inputs']['text']=='Landscape test'
+                assert graph['1']['inputs']['ckpt_name']=='fixture.safetensors' and graph['4']['inputs']['width']==768
+                page.locator('button[data-kind=video]').click()
+                expect(page.locator('#image-preset-controls')).to_be_hidden()
+                expect(page.locator('#workflow-file-controls')).to_be_visible()
+                print('PASS atelier Image : inventaire réel du moteur simulé, workflow standard et import préservé')
                 page.locator('#settings').click()
                 # Every settings action, category, toggle and file import
                 # has a locally bundled, non-interactive vector pictogram.
