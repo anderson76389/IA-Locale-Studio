@@ -569,7 +569,7 @@ func (s *Studio) status(ctx context.Context) any {
 		}
 	}()
 	wg.Wait()
-	return map[string]any{"models": m, "ollama_error": oe, "comfy_error": ce, "comfy_stats": stats, "root": s.root, "ollama_setup": s.setupOllama()}
+	return map[string]any{"models": m, "ollama_error": oe, "comfy_error": ce, "comfy_stats": stats, "root": s.root, "ollama_setup": s.setupOllama(), "comfy_setup": s.setupComfy()}
 }
 func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 	h, _, e := net.SplitHostPort(r.Host)
@@ -617,6 +617,7 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path,"/api/update/"){s.updateAPI(w,r);return}
+    if strings.HasPrefix(r.URL.Path,"/api/comfy/"){s.comfyAPI(w,r);return}
     if r.URL.Path=="/api/assistant"||strings.HasPrefix(r.URL.Path,"/api/assistant/"){s.assistantAPI(w,r);return}
     switch r.Method + " " + r.URL.Path {
 	case "GET /api/history", "POST /api/history/delete":
