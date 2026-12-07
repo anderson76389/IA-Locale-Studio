@@ -41,6 +41,8 @@ def database_bytes():
     return subprocess.check_output(["adb","exec-out","run-as",PKG,"cat","databases/discussions.db"],timeout=35)
 previous_db=database_bytes()
 assert previous_db.startswith(b"SQLite format 3\x00"),"Invalid prior database"
+# Android may not have created Context.getFilesDir() yet; use the app UID.
+adb("shell","run-as",PKG,"mkdir","-p","files")
 subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > files/production-upgrade-sentinel.txt'"],input=b"official-release-data-preserved",check=True,timeout=35)
 assert "Success" in adb("install","-r",str(new))
 assert adb("shell","run-as",PKG,"cat","files/production-upgrade-sentinel.txt").strip()=="official-release-data-preserved"
