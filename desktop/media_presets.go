@@ -135,8 +135,20 @@ func buildMediaPreset(kind string,q mediaPresetRequest,nodes map[string]presetNo
   // Legacy SaveVideo uses a required codec combo. New versions use
   // a dynamic format combo with a nested codec; default auto is MP4/H264.
   node:=nodes["SaveVideo"]
-  if len(node.Input.Required["codec"])>0{save["codec"]="auto"}
-  if len(node.Input.Required["format.codec"])>0{save["format.codec"]="auto"}
+  if len(node.Input.Required["codec"])>0{
+   save["codec"]="auto"
+  }else if len(node.Input.Required["format.codec"])>0||len(node.Input.Optional["format.codec"])>0{
+   save["format.codec"]="auto"
+  }else{
+   // New dynamic-combo SaveVideo expects the nested widget input.
+   format:=node.Input.Required["format"]
+   if len(format)>0{
+    var typ string
+    if json.Unmarshal(format[0],&typ)==nil&&strings.Contains(strings.ToUpper(typ),"DYNAMIC"){
+     save["format.codec"]="auto"
+    }
+   }
+  }
   return map[string]any{
    "1":n("UNETLoader",map[string]any{"unet_name":q.Model,"weight_dtype":"default"}),
    "2":n("CLIPLoader",map[string]any{"clip_name":q.CLIP,"type":"wan","device":"default"}),
