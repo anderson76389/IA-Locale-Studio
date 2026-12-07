@@ -205,6 +205,7 @@ func buildImagePreset(q imagePresetRequest,seed uint32)(map[string]any,error){
  },nil
 }
 func(s *Studio) comfyAPI(w http.ResponseWriter,r *http.Request){
+ if r.URL.Path=="/api/comfy/media-inventory"||r.URL.Path=="/api/comfy/media-workflow"{s.mediaPresetAPI(w,r);return}
  switch r.Method+" "+r.URL.Path{
  case "POST /api/comfy/start":
   var q comfyStartRequest
