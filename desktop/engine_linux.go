@@ -52,7 +52,17 @@ func ollamaLink(h *tar.Header,name string)(ollamaArchiveLink,error){
  if out.hard{
   target=strings.TrimPrefix(target,"./")
  }else{
-  target=path.Join(path.Dir(name),target)
+  parts:=strings.Split(path.Dir(name),"/")
+  for _,part:=range strings.Split(target,"/"){
+   switch part{
+   case "",".":continue
+   case "..":
+    if len(parts)<=2{return out,errors.New("Lien de bibliothèque sortant")}
+    parts=parts[:len(parts)-1]
+   default:parts=append(parts,part)
+   }
+  }
+  target=strings.Join(parts,"/")
  }
  target=path.Clean(target)
  checked,e:=ollamaLinuxName(target,false)
@@ -61,7 +71,9 @@ func ollamaLink(h *tar.Header,name string)(ollamaArchiveLink,error){
  return out,nil
 }
 func completeOllamaLinks(ctx context.Context,root string,links []ollamaArchiveLink)error{
- for len(links)>0{
+ realRoot,e:=filepath.EvalSymlinks(root);if e!=nil{return e}
+ for pass:=0;len(links)>0;pass++{
+  if pass>=32{return errors.New("Chaîne de liens de bibliothèque trop longue")}
   if e:=ctx.Err();e!=nil{return e}
   rest:=[]ollamaArchiveLink{}
   for _,l:=range links{
@@ -72,7 +84,7 @@ func completeOllamaLinks(ctx context.Context,root string,links []ollamaArchiveLi
    // regular files are permitted. Directory links cannot redirect writes.
    resolved,e:=filepath.EvalSymlinks(source)
    if os.IsNotExist(e){rest=append(rest,l);continue}
-   if e!=nil||!inside(root,resolved)||!regularAbsolute(resolved){return errors.New("Cible de bibliothèque non ordinaire")}
+   if e!=nil||!inside(realRoot,resolved)||!regularAbsolute(resolved){return errors.New("Cible de bibliothèque non ordinaire")}
    if _,e=os.Lstat(dest);!os.IsNotExist(e){return errors.New("Lien dupliqué ou fichier déjà présent")}
    if e=os.MkdirAll(filepath.Dir(dest),0700);e!=nil{return e}
    if l.hard{
@@ -101,7 +113,18 @@ func extractOllamaTar(ctx context.Context,r io.Reader,root string,budget *extrac
   name,e:=ollamaLinuxName(h.Name,dir);if e!=nil{return e}
   if name==""{continue}
   dest:=filepath.Join(root,filepath.FromSlash(name))
+  relParent:=path.Dir(name)
+  for relParent!="."{
+   parent:=filepath.Join(root,filepath.FromSlash(relParent))
+   if st,err:=os.Lstat(parent);err==nil{
+    if !st.IsDir()||st.Mode()&os.ModeSymlink!=0{return errors.New("Dossier d'extraction Ollama non ordinaire")}
+   }else if !os.IsNotExist(err){return err}
+   relParent=path.Dir(relParent)
+  }
   if dir{
+   if st,err:=os.Lstat(dest);err==nil{
+    if !st.IsDir()||st.Mode()&os.ModeSymlink!=0{return errors.New("Dossier Ollama non ordinaire")}
+   }else if !os.IsNotExist(err){return err}
    if e=os.MkdirAll(dest,0700);e!=nil{return e}
    continue
   }
