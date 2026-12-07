@@ -28,6 +28,7 @@ type Report struct {
 	OS     string  `json:"os"`
 	Arch   string  `json:"architecture"`
 	Checks []Check `json:"controles"`
+	Hardware *hardwareProfile `json:"hardware,omitempty"`
 }
 
 func (r *Report) add(n, s, d string) {
@@ -93,13 +94,14 @@ func probe(c *http.Client, raw, key string) (string, string) {
 	return "OK", d
 }
 func gpu(r *Report) {
+	defer func(){ h := hardwareFromReport(*r); r.Hardware = &h }()
 	if s, e := command("nvidia-smi", "--query-gpu=name,memory.total,memory.used,utilization.gpu,temperature.gpu,driver_version", "--format=csv,noheader,nounits"); e == nil && s != "" {
 		r.add("NVIDIA (nom, VRAM totale/utilisée MiB, charge %, °C, pilote)", "OK", s)
 	} else {
 		r.add("NVIDIA SMI", "NON_VERIFIE", "outil ou GPU indisponible")
 	}
 	if runtime.GOOS == "windows" {
-		for _, p := range []struct{ n, c string }{{"Adaptateurs vidéo", "Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json -Compress"}, {"RAM système (KiB)", "Get-CimInstance Win32_OperatingSystem | Select-Object TotalVisibleMemorySize,FreePhysicalMemory | ConvertTo-Json -Compress"}} {
+		for _, p := range []struct{ n, c string }{{"Adaptateurs vidéo", `Get-CimInstance Win32_VideoController | ForEach-Object { $d=$_; $v=0; try { $driver=(Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Enum\'+$d.PNPDeviceID) -Name Driver -ErrorAction Stop).Driver; $v=[long](Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Control\Class\'+$driver) -Name 'HardwareInformation.qwMemorySize' -ErrorAction Stop).'HardwareInformation.qwMemorySize' } catch {}; [pscustomobject]@{Name=$d.Name; DriverVersion=$d.DriverVersion; DedicatedBytes=$v} } | ConvertTo-Json -Compress`}, {"RAM système (KiB)", "Get-CimInstance Win32_OperatingSystem | Select-Object TotalVisibleMemorySize,FreePhysicalMemory | ConvertTo-Json -Compress"}} {
 			s, e := command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", p.c)
 			if e == nil && s != "" {
 				r.add(p.n, "OK", s)

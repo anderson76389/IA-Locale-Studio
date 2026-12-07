@@ -569,7 +569,7 @@ func (s *Studio) status(ctx context.Context) any {
 		}
 	}()
 	wg.Wait()
-	return map[string]any{"models": m, "ollama_error": oe, "comfy_error": ce, "comfy_stats": stats, "root": s.root}
+	return map[string]any{"models": m, "ollama_error": oe, "comfy_error": ce, "comfy_stats": stats, "root": s.root, "ollama_setup": s.setupOllama()}
 }
 func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 	h, _, e := net.SplitHostPort(r.Host)
@@ -717,7 +717,14 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 202, j)
-	case "POST /api/pull":
+ case "POST /api/engine/start":
+  var q struct{}
+  if e:=decode(w,r,&q);e!=nil {reject(w,400,"Requête invalide");return}
+  if !s.setupOllama().CanStart {reject(w,409,"Ollama local introuvable ou port personnalisé");return}
+  j,e:=s.start("engine",func(ctx context.Context,job string)error{return s.startOllama(ctx)})
+  if e!=nil {reject(w,409,e.Error());return}
+  writeJSON(w,202,j)
+ case "POST /api/pull":
 		var q struct {
 			Model string `json:"model"`
 		}
