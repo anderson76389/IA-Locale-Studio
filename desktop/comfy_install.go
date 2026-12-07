@@ -201,6 +201,10 @@ func extractComfyTar(ctx context.Context,r io.Reader,target string)(int64,error)
  if archiveRoot==""||!regularAbsolute(filepath.Join(target,"python_embeded","python.exe"))||!regularAbsolute(filepath.Join(target,"ComfyUI","main.py")){
   return total,errors.New("Paquet ComfyUI incomplet (Python ou main.py absent)")
  }
+ // Preserve the model directory structure for the user's own weights.
+ for _,name:=range []string{"checkpoints","diffusion_models","text_encoders","vae","loras"}{
+  if e:=os.MkdirAll(filepath.Join(target,"ComfyUI","models",name),0700);e!=nil{return total,e}
+ }
  return total,nil
 }
 type comfyArchiveLog struct{b bytes.Buffer}

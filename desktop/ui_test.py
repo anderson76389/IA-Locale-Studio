@@ -159,6 +159,48 @@ def run():
                 setup_page.close()
                 print('PASS assistant installation : consentement, option AMD, progression et annulation simulés')
 
+                # ComfyUI engine installation without weights. Network and
+                # multi-GB archives are simulated only in the browser fixture.
+                comfy_page=browser.new_page(viewport={'width':390,'height':844})
+                comfy_state={'accepted':False,'plans':0,'installs':0,'cancelled':0,'job':{}}
+                comfy_page.route('**/api/update/check',lambda route:route.fulfill(json={'current':'0.2.40','latest':'0.2.40','available':False,'size':7400000}))
+                comfy_page.route('**/api/status',lambda route:route.fulfill(json={'models':[],'ollama_error':'fixture absent','comfy_error':'fixture absent','root':tmp,'comfy_setup':{'can_start':False,'can_install':True,'installs':[]}}))
+                def comfy_plan(route):
+                    comfy_state['plans']+=1
+                    assert route.request.post_data_json=={'gpu':'amd'}
+                    route.fulfill(json={'version':'v0.47.0','total_bytes':1725322377,'fingerprint':'b'*64})
+                def comfy_install(route):
+                    comfy_state['installs']+=1
+                    assert route.request.post_data_json=={'gpu':'amd','fingerprint':'b'*64}
+                    comfy_state['job']={'id':'fixture-comfy','kind':'comfy-install','state':'running','text':'Moteur uniquement','progress':'25 %','files':[]}
+                    route.fulfill(status=202,json=comfy_state['job'])
+                def comfy_cancel(route):
+                    comfy_state['cancelled']+=1
+                    comfy_state['job']={**comfy_state['job'],'state':'stopped','text':'Installation annulée','progress':''}
+                    route.fulfill(json={'requested':True})
+                comfy_page.route('**/api/comfy/install/plan',comfy_plan)
+                comfy_page.route('**/api/comfy/install',comfy_install)
+                comfy_page.route('**/api/job',lambda route:route.fulfill(json=comfy_state['job']))
+                comfy_page.route('**/api/stop',comfy_cancel)
+                comfy_page.on('dialog',lambda dialog:dialog.accept() if comfy_state['accepted'] else dialog.dismiss())
+                comfy_page.goto(url)
+                comfy_page.locator('button[data-kind=image]').click()
+                expect(comfy_page.locator('#comfy-install')).to_be_visible(timeout=15000)
+                assert comfy_state['plans']==0 and comfy_state['installs']==0
+                comfy_page.locator('#comfy-install-gpu').select_option('amd')
+                comfy_page.locator('#comfy-install').click()
+                expect(comfy_page.locator('#comfy-feedback')).to_contain_text('Installation annulée')
+                assert comfy_state['plans']==1 and comfy_state['installs']==0
+                comfy_state['accepted']=True
+                comfy_page.locator('#comfy-install').click()
+                expect(comfy_page.locator('#comfy-feedback')).to_contain_text('25 %',timeout=15000)
+                expect(comfy_page.locator('#comfy-install-cancel')).to_be_visible()
+                comfy_page.locator('#comfy-install-cancel').click()
+                expect(comfy_page.locator('#comfy-install-cancel')).to_be_hidden(timeout=12000)
+                assert comfy_state['plans']==2 and comfy_state['installs']==1 and comfy_state['cancelled']==1
+                comfy_page.close()
+                print('PASS ComfyUI : choix AMD, installation volontaire du moteur, progression et annulation simulées')
+
                 page.set_viewport_size({'width':1200,'height':900});page.locator('button[data-kind=texte]').click();page.locator('#prompt').fill('Test');page.locator('#generate').click();expect(page.locator('#state')).to_have_text('Terminé', timeout=10000);assert 'Bonjour test' in page.locator('#result').inner_text();print('PASS chat simulé dans l’interface')
                 with page.expect_download() as d:page.locator('#files button').first.click()
                 assert d.value.suggested_filename=='reponse.txt';assert pathlib.Path(d.value.path()).read_text()=='Bonjour test';print('PASS téléchargement natif sans blob mémoire')
