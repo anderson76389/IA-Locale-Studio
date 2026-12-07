@@ -319,7 +319,7 @@ function renderComfySetup(){
  $('comfy-install').disabled=busy()||comfyPlanning||!setup.can_install||!gpu.value;
  $('comfy-install-cancel').hidden=!(busy()&&job.kind==='comfy-install');
  $('comfy-install-cancel').disabled=job.state==='stopping';
- $('comfy-local-message').textContent=setup.can_start?'Installation ComfyUI détectée.':'ComfyUI non joignable. Préparez une installation locale compatible.';
+ $('comfy-local-message').textContent=setup.can_start?'Installation ComfyUI détectée.':(setup.install_hint||'ComfyUI non joignable. Préparez une installation locale compatible.');
  const select=$('comfy-layout'),previous=select.value,installs=setup.installs||[];
  if(JSON.stringify([...select.options].map(o=>o.value))!==JSON.stringify(installs.map(i=>i.id))){
   select.replaceChildren(...installs.map(i=>new Option(i.label,i.id)));
@@ -351,7 +351,8 @@ $('comfy-install').onclick=async()=>{
  try{
   feedback.textContent='Recherche du paquet officiel ComfyUI…';
   const p=await api('comfy/install/plan',{gpu});
-  if(!confirm('Installer ComfyUI '+p.version+' ('+gpu.toUpperCase()+') ? '+(p.total_bytes/1e9).toFixed(2)+' Go à télécharger. Prévoyez de la place supplémentaire pour l’extraction. Aucun modèle ne sera installé ni aucun moteur existant remplacé.')){
+  const size=p.platform==='linux'?'Code officiel '+p.commit.slice(0,12)+' et dépendances Python depuis PyPI / '+p.index+'. Taille totale non déterminable avant résolution ; plusieurs Go possibles. Dossier incomplet conservé en cas d’échec.':(p.total_bytes/1e9).toFixed(2)+' Go à télécharger. Prévoyez de la place supplémentaire pour l’extraction.';
+  if(!confirm('Installer ComfyUI '+p.version+' ('+gpu.toUpperCase()+') ? '+size+' Aucun modèle ne sera installé ni aucun moteur existant remplacé.')){
    feedback.textContent='Installation annulée.';return;
   }
   const j=await start('comfy/install',{gpu,fingerprint:p.fingerprint});

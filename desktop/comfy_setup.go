@@ -30,6 +30,7 @@ type comfyLayout struct {
 type comfySetup struct {
  CanStart bool `json:"can_start"`
  CanInstall bool `json:"can_install"`
+ InstallHint string `json:"install_hint,omitempty"`
  Installs []comfyLayout `json:"installs"`
 }
 func defaultComfy(base string)bool{
@@ -55,6 +56,8 @@ func findComfyAt(root,platform string)[]comfyLayout{
  }
  if platform=="windows"||platform=="linux"{
   dir:=filepath.Join(engines,"ComfyUI")
+  // A venv may exist before installation has completed.
+  if _,e:=os.Lstat(filepath.Join(dir,comfyInstallingMarker));!os.IsNotExist(e){return layouts}
   script:=filepath.Join(dir,"main.py")
   if regularAbsolute(script){
    for _,env:=range []string{".venv","venv"}{
@@ -72,7 +75,11 @@ func findComfyAt(root,platform string)[]comfyLayout{
 }
 func (s *Studio) setupComfy()comfySetup{
  installs:=findComfyAt(s.root,runtime.GOOS)
- return comfySetup{CanStart:defaultComfy(s.comfy)&&len(installs)>0,CanInstall:s.canInstallComfy(),Installs:installs}
+ setup:=comfySetup{CanStart:defaultComfy(s.comfy)&&len(installs)>0,CanInstall:s.canInstallComfy(),Installs:installs}
+ if runtime.GOOS=="linux"&&!setup.CanStart{
+  if _,e:=s.linuxComfyTarget();e!=nil{setup.InstallHint=e.Error()}else{setup.InstallHint="Linux : Git, Python 3.12–3.14 avec venv et pilote GPU compatible requis. Installation isolée, sans sudo."}
+ }
+ return setup
 }
 type comfyStartRequest struct{
  Layout string `json:"layout"`
