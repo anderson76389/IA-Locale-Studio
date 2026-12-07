@@ -34,6 +34,10 @@ func findOllama(root string)(string,bool) {
  name:="ollama"
  if runtime.GOOS=="windows" {name+=".exe"}
  portable:=filepath.Join(root,"engines","ollama",name)
+ if runtime.GOOS=="linux"{
+  candidate:=filepath.Join(root,"engines","ollama","bin","ollama")
+  if regularAbsolute(candidate){return candidate,true}
+ }
  if regularAbsolute(portable){return portable,true}
  if runtime.GOOS=="windows"{
   candidate:=filepath.Join(os.Getenv("LOCALAPPDATA"),"Programs","Ollama",name)

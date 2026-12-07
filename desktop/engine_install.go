@@ -25,6 +25,8 @@ import (
 const ollamaReleaseAPI = "https://api.github.com/repos/ollama/ollama/releases/latest"
 const ollamaBaseZip = "ollama-windows-amd64.zip"
 const ollamaAMDZip = "ollama-windows-amd64-rocm.zip"
+const ollamaLinuxArchive = "ollama-linux-amd64.tar.zst"
+const ollamaLinuxAMDArchive = "ollama-linux-amd64-rocm.tar.zst"
 const maxEngineArchive int64 = 6 << 30
 const maxEngineExtract int64 = 20 << 30
 const maxEngineEntries = 20000
@@ -47,6 +49,7 @@ type engineRelease struct {
 }
 type engineInstallPlan struct {
  Version string `json:"version"`
+ Platform string `json:"platform"`
  AMD bool `json:"amd"`
  Assets []engineAsset `json:"assets"`
  Total int64 `json:"total_bytes"`
@@ -65,7 +68,7 @@ func allowedEngineURL(u *url.URL)bool{
   p:=strings.Split(strings.TrimPrefix(u.Path,"/"),"/")
   if len(p)!=6||p[0]!="ollama"||p[1]!="ollama"||p[2]!="releases"||p[3]!="download"{return false}
   _,ok:=parseVersion(p[4])
-  return ok&&strings.HasPrefix(p[4],"v")&&(p[5]==ollamaBaseZip||p[5]==ollamaAMDZip)
+  return ok&&strings.HasPrefix(p[4],"v")&&(p[5]==ollamaBaseZip||p[5]==ollamaAMDZip||p[5]==ollamaLinuxArchive||p[5]==ollamaLinuxAMDArchive)
  case "release-assets.githubusercontent.com","objects.githubusercontent.com":
   return true
  }
@@ -92,10 +95,18 @@ func engineGet(ctx context.Context,c *http.Client,raw string)(*http.Response,err
  return res,nil
 }
 func selectEnginePlan(r engineRelease,amd bool)(engineInstallPlan,error){
- p:=engineInstallPlan{Version:r.Tag,AMD:amd}
+ return selectEnginePlanFor(r,amd,"windows")
+}
+func selectEnginePlanFor(r engineRelease,amd bool,platform string)(engineInstallPlan,error){
+ p:=engineInstallPlan{Version:r.Tag,AMD:amd,Platform:platform}
  _,ok:=parseVersion(r.Tag)
  if !ok||!strings.HasPrefix(r.Tag,"v")||r.Draft||r.Preview{return p,errors.New("Release Ollama stable requise")}
- names:=[]string{ollamaBaseZip};if amd{names=append(names,ollamaAMDZip)}
+ var names []string
+ switch platform{
+ case "windows":names=[]string{ollamaBaseZip};if amd{names=append(names,ollamaAMDZip)}
+ case "linux":names=[]string{ollamaLinuxArchive};if amd{names=append(names,ollamaLinuxAMDArchive)}
+ default:return p,errors.New("Plateforme non prise en charge")
+ }
  for _,name:=range names{
   count:=0
   var found engineAsset
@@ -122,10 +133,11 @@ func fetchEnginePlan(ctx context.Context,c *http.Client,amd bool)(engineInstallP
  if len(b)>2<<20{return engineInstallPlan{},errors.New("Métadonnées Ollama trop volumineuses")}
  var r engineRelease
  if e=json.Unmarshal(b,&r);e!=nil{return engineInstallPlan{},e}
- return selectEnginePlan(r,amd)
+ return selectEnginePlanFor(r,amd,runtime.GOOS)
 }
 func portableInstallAvailable(s *Studio)bool{
- if runtime.GOOS!="windows"||runtime.GOARCH!="amd64"||!defaultOllama(s.ollama){return false}
+ if (runtime.GOOS!="windows"&&runtime.GOOS!="linux")||runtime.GOARCH!="amd64"||!defaultOllama(s.ollama){return false}
+ if runtime.GOOS=="linux"&&linuxZstd()==""{return false}
  if exe,_:=findOllama(s.root);exe!=""{return false}
  _,e:=os.Lstat(filepath.Join(s.root,"engines","ollama"))
  return os.IsNotExist(e)
@@ -214,11 +226,15 @@ func (s *Studio) installPortableOllama(ctx context.Context,amd bool,fingerprint 
   });e!=nil{return e}
   downloaded+=a.Size
   s.change(func(j *Job){j.Text="SHA-256 vérifié. Extraction : "+a.Name;j.Progress=""})
-  if e=extractEngineZip(ctx,archive,payload,&budget);e!=nil{return e}
+  if runtime.GOOS=="linux"{
+   if e=extractOllamaZstd(ctx,linuxZstd(),archive,payload,&budget);e!=nil{return e}
+  }else if e=extractEngineZip(ctx,archive,payload,&budget);e!=nil{return e}
   if e=os.Remove(archive);e!=nil{return e}
  }
  if e=ctx.Err();e!=nil{return e}
- if !regularAbsolute(filepath.Join(payload,"ollama.exe")){return errors.New("Exécutable Ollama absent de l'archive")}
+ binary:=filepath.Join(payload,"ollama.exe")
+ if runtime.GOOS=="linux"{binary=filepath.Join(payload,"bin","ollama")}
+ if !regularAbsolute(binary){return errors.New("Exécutable Ollama absent de l'archive")}
  data,e:=json.MarshalIndent(plan,"","  ");if e!=nil{return e}
  if e=os.WriteFile(filepath.Join(payload,"claude-engine-release.json"),data,0600);e!=nil{return e}
  target:=filepath.Join(parent,"ollama")
