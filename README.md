@@ -84,3 +84,7 @@ Le logo violet original est conservé sur Windows, Linux, Android et dans le nav
 La mémoire et les compétences restent sur chaque appareil ; aucun compte ou service de synchronisation n’est ajouté. Supprimer une mémoire ne supprime pas les anciennes discussions ni les sauvegardes déjà exportées.
 
 Le bandeau de mise à jour apparaît uniquement lorsqu’une version plus récente est disponible (ou lors de son téléchargement/installation). Le statut de recherche reste dans les paramètres. Les vérifications réseau sont relancées au retour de la connexion, sans interrompre le calcul local. Une différence de certificat Android annoncée par la release est signalée avant de télécharger l’APK.
+
+## Assistant matériel et démarrage local (PC)
+
+Les mesures distinguent VRAM dédiée confirmée (NVIDIA, AMD sysfs, registre pilote Windows lorsque disponible) et RAM système. Une estimation prudente propose des modèles Texte/Code et des paramètres de contexte, applicables uniquement sur demande. Le moteur doit confirmer l'accélération : aucune capacité GPU n'est déduite du nom seul. Le bouton de démarrage d'Ollama utilise uniquement un exécutable déjà installé et le port local 11434, sans arrêter un service existant. Une installation portable peut être placée dans `engines/ollama/` ; ses modèles vont dans `data/models/ollama/`. Les moteurs déjà installés conservent leur dossier. L'installation initiale d'Ollama et ComfyUI reste manuelle ; aucun binaire tiers n'est téléchargé ou exécuté silencieusement. La compatibilité et la fluidité sur GPU physiques restent à valider.
