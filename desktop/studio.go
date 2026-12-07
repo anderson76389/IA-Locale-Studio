@@ -851,8 +851,15 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 			reject(w, 404, "Fichier absent")
 			return
 		}
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-		http.ServeFile(w, r, p)
+  disposition:="attachment"
+  if r.URL.Query().Get("inline")=="1" {
+   mime:=map[string]string{".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".gif":"image/gif",".mp4":"video/mp4",".webm":"video/webm",".wav":"audio/wav",".mp3":"audio/mpeg",".flac":"audio/flac",".ogg":"audio/ogg",".m4a":"audio/mp4"}
+   if typ:=mime[strings.ToLower(filepath.Ext(name))];typ!=""{
+    disposition="inline";w.Header().Set("Content-Type",typ)
+   }
+  }
+  w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q",disposition,name))
+  http.ServeFile(w, r, p)
 	default:
 		reject(w, 404, "Route inconnue")
 	}

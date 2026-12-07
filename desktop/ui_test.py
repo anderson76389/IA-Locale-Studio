@@ -11,7 +11,16 @@ class Engine(http.server.BaseHTTPRequestHandler):
         if self.path=='/api/tags':self.send({'models':[{'name':'local:1','size':4000000000,'details':{'format':'gguf'}}]})
         elif self.path=='/system_stats':self.send({'system':{},'devices':[]})
         elif self.path=='/object_info/CheckpointLoaderSimple':
-            self.send({'CheckpointLoaderSimple':{'input':{'required':{'ckpt_name':[['fixture.safetensors','unsafe.ckpt']]}}}})
+            self.send({'CheckpointLoaderSimple':{'input':{'required':{'ckpt_name':[['fixture.safetensors','unsafe.ckpt','ace_step_v1_3.5b.safetensors']]}}}})
+        elif self.path.startswith('/object_info/'):
+            node=self.path.rsplit('/',1)[1]
+            options={
+                'UNETLoader':{'unet_name':[['wan2.1_t2v_1.3B_fp16.safetensors','wrong.safetensors']]},
+                'CLIPLoader':{'clip_name':[['umt5_xxl_fp8_e4m3fn_scaled.safetensors']]},
+                'VAELoader':{'vae_name':[['wan_2.1_vae.safetensors']]},
+                'SaveVideo':{'codec':[['auto','h264']]}
+            }
+            self.send({node:{'input':{'required':options.get(node,{})}}})
         elif self.path.startswith('/history/'):
             outputs = [{'filename': 'out.' + suffix, 'type': 'output', 'subfolder': ''}
                        for suffix in ('png', 'mp4', 'wav')]
@@ -117,6 +126,7 @@ def run():
                 expect(page.locator('#state')).to_have_text('Terminé', timeout=10000)
                 for kind, suffix in [('image', 'png'), ('video', 'mp4'), ('musique', 'wav')]:
                     page.locator(f'button[data-kind={kind}]').click()
+                    page.locator('#image-preset-mode').uncheck()
                     page.locator('#workflow').set_input_files({
                         'name': 'workflow.json', 'mimeType': 'application/json',
                         'buffer': b'{"1":{"class_type":"CLIPTextEncode","inputs":{"text":"{{PROMPT}}"}}}',
@@ -132,6 +142,7 @@ def run():
                 page.locator('#image-checkpoints-refresh').click()
                 expect(page.locator('#image-checkpoint option[value="fixture.safetensors"]')).to_have_count(1)
                 expect(page.locator('#image-checkpoint option[value="unsafe.ckpt"]')).to_have_count(0)
+                expect(page.locator('#image-checkpoint option[value="ace_step_v1_3.5b.safetensors"]')).to_have_count(0)
                 page.locator('#image-checkpoint').select_option('fixture.safetensors')
                 page.locator('#image-size').select_option('768')
                 page.locator('#trusted').check()
@@ -143,10 +154,58 @@ def run():
                 graph=Engine.submitted[-1]
                 assert len(graph)==7 and graph['2']['inputs']['text']=='Landscape test'
                 assert graph['1']['inputs']['ckpt_name']=='fixture.safetensors' and graph['4']['inputs']['width']==768
+                expect(page.locator('#media-preview img')).to_have_count(1)
+                print('PASS atelier Image : inventaire du moteur simulé, workflow standard et aperçu')
                 page.locator('button[data-kind=video]').click()
                 expect(page.locator('#image-preset-controls')).to_be_hidden()
+                expect(page.locator('#video-preset-controls')).to_be_visible()
+                expect(page.locator('#workflow-file-controls')).to_be_hidden()
+                page.locator('#video-detect').click()
+                # Wait for the full, bounded engine inventory rather than an
+                # arbitrary 5-second DOM deadline; report the real failure.
+                expect(page.locator('#video-detect')).to_be_enabled(timeout=25000)
+                expect(page.locator('#video-preset-feedback')).to_contain_text('Tous les fichiers attendus sont détectés')
+                expect(page.locator('#video-model')).to_have_value('wan2.1_t2v_1.3B_fp16.safetensors')
+                expect(page.locator('#video-model option[value="wrong.safetensors"]')).to_have_count(0)
+                expect(page.locator('#video-clip')).to_have_value('umt5_xxl_fp8_e4m3fn_scaled.safetensors')
+                expect(page.locator('#video-vae')).to_have_value('wan_2.1_vae.safetensors')
+                page.locator('#video-size').select_option('832')
+                page.locator('#video-seconds').select_option('3')
+                page.locator('#trusted').check()
+                page.locator('#prompt').fill('Camera moves over a mountain')
+                old_count=len(Engine.submitted)
+                page.locator('#generate').click()
+                expect(page.locator('#files')).to_contain_text('creation-001.mp4',timeout=15000)
+                assert len(Engine.submitted)==old_count+1
+                graph=Engine.submitted[-1]
+                assert len(graph)==11 and graph['5']['inputs']['text']=='Camera moves over a mountain'
+                assert graph['7']['inputs']['length']==49 and graph['7']['inputs']['width']==832
+                assert graph['11']['inputs']['format']=='mp4' and graph['11']['inputs']['codec']=='auto'
+                expect(page.locator('#media-preview video')).to_have_count(1)
+                print('PASS atelier Vidéo : modèles Wan détectés, durée, workflow standard et aperçu')
+                page.locator('button[data-kind=musique]').click()
+                expect(page.locator('#video-preset-controls')).to_be_hidden()
+                expect(page.locator('#music-preset-controls')).to_be_visible()
+                page.locator('#music-detect').click()
+                expect(page.locator('#music-detect')).to_be_enabled(timeout=25000)
+                expect(page.locator('#music-preset-feedback')).to_contain_text('Tous les fichiers attendus sont détectés')
+                expect(page.locator('#music-model')).to_have_value('ace_step_v1_3.5b.safetensors')
+                page.locator('#music-seconds').select_option('20')
+                page.locator('#music-lyrics').fill('[verse] Bonjour la montagne')
+                page.locator('#trusted').check()
+                page.locator('#prompt').fill('French pop, acoustic guitar')
+                old_count=len(Engine.submitted)
+                page.locator('#generate').click()
+                expect(page.locator('#files')).to_contain_text('creation-001.wav',timeout=15000)
+                assert len(Engine.submitted)==old_count+1
+                graph=Engine.submitted[-1]
+                assert len(graph)==10 and graph['2']['inputs']['tags']=='French pop, acoustic guitar'
+                assert graph['2']['inputs']['lyrics']=='[verse] Bonjour la montagne' and graph['4']['inputs']['seconds']==20
+                expect(page.locator('#media-preview audio')).to_have_count(1)
+                page.locator('#image-preset-mode').uncheck()
+                expect(page.locator('#music-preset-controls')).to_be_hidden()
                 expect(page.locator('#workflow-file-controls')).to_be_visible()
-                print('PASS atelier Image : inventaire réel du moteur simulé, workflow standard et import préservé')
+                print('PASS atelier Musique : modèle ACE-Step, durée, paroles, aperçu et mode avancé')
                 page.locator('#settings').click()
                 # Every settings action, category, toggle and file import
                 # has a locally bundled, non-interactive vector pictogram.
