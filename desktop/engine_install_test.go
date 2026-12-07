@@ -3,6 +3,9 @@ package main
 import (
  "archive/zip"
  "context"
+ "crypto/sha256"
+ "encoding/hex"
+ "io"
  "net/http"
  "net/url"
  "os"
@@ -73,4 +76,24 @@ func TestEngineInstallAuthentication(t *testing.T){
   if w:=req(t,s,"POST",path,map[string]any{},false);w.Code!=403{t.Fatal(path,w.Code)}
   if w:=req(t,s,"POST",path,map[string]any{"url":"https://evil.example"},true);w.Code!=400{t.Fatal(path,w.Code)}
  }
+}
+
+type engineTestTransport func(*http.Request)(*http.Response,error)
+func (f engineTestTransport)RoundTrip(r *http.Request)(*http.Response,error){return f(r)}
+
+func TestEngineDownloadVerification(t *testing.T){
+ body:="verified test bytes"
+ sum:=sha256.Sum256([]byte(body))
+ asset:=engineAsset{Name:ollamaBaseZip,Size:int64(len(body)),Digest:hex.EncodeToString(sum[:])}
+ client:=&http.Client{Transport:engineTestTransport(func(r *http.Request)(*http.Response,error){
+  if r.URL.String()!=engineArchiveURL("v0.40.20",ollamaBaseZip){t.Fatal(r.URL)}
+  return &http.Response{StatusCode:200,Body:io.NopCloser(strings.NewReader(body)),ContentLength:int64(len(body))},nil
+ })}
+ dest:=filepath.Join(t.TempDir(),"archive.zip")
+ if e:=downloadEngineAsset(context.Background(),client,"v0.40.20",asset,dest,nil);e!=nil{t.Fatal(e)}
+ b,e:=os.ReadFile(dest);if e!=nil||string(b)!=body{t.Fatal(e,string(b))}
+ asset.Digest=strings.Repeat("0",64)
+ if e=downloadEngineAsset(context.Background(),client,"v0.40.20",asset,filepath.Join(t.TempDir(),"bad.zip"),nil);e==nil{t.Fatal("accepted incorrect digest")}
+ asset.Digest=hex.EncodeToString(sum[:]);asset.Size++
+ if e=downloadEngineAsset(context.Background(),client,"v0.40.20",asset,filepath.Join(t.TempDir(),"truncated.zip"),nil);e==nil{t.Fatal("accepted truncated download")}
 }

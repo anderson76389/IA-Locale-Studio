@@ -103,6 +103,49 @@ def run():
                 banner.close()
                 print('PASS bannière automatique, masquage par version, recherche manuelle et mise en page')
 
+                # Browser-only fixture: test opt-in, cancellation and progress
+                # without performing a multi-gigabyte real engine download.
+                setup_page=browser.new_page(viewport={'width':390,'height':844})
+                setup_state={'accepted':False,'plans':0,'installs':0,'cancelled':0,'job':{}}
+                setup_page.route('**/api/update/check',lambda route:route.fulfill(json={'current':'0.2.40','latest':'0.2.40','available':False,'size':7400000}))
+                setup_page.route('**/api/status',lambda route:route.fulfill(json={'models':[],'ollama_error':'fixture absent','comfy_error':'fixture absent','root':tmp,'ollama_setup':{'installed':False,'can_start':False,'can_install':True}}))
+                def plan_fixture(route):
+                    setup_state['plans']+=1
+                    assert route.request.post_data_json=={'amd':True}
+                    route.fulfill(json={'version':'v0.40.20','total_bytes':2000000000,'fingerprint':'a'*64})
+                def install_fixture(route):
+                    setup_state['installs']+=1
+                    assert route.request.post_data_json=={'amd':True,'fingerprint':'a'*64}
+                    setup_state['job']={'id':'fixture-engine','kind':'engine-install','state':'running','text':'Téléchargement de test','progress':'25 %','files':[]}
+                    route.fulfill(status=202,json=setup_state['job'])
+                def cancel_fixture(route):
+                    setup_state['cancelled']+=1
+                    setup_state['job']={**setup_state['job'],'state':'stopped','text':'Installation annulée','progress':''}
+                    route.fulfill(json={'requested':True})
+                setup_page.route('**/api/engine/install/plan',plan_fixture)
+                setup_page.route('**/api/engine/install',install_fixture)
+                setup_page.route('**/api/job',lambda route:route.fulfill(json=setup_state['job']))
+                setup_page.route('**/api/stop',cancel_fixture)
+                setup_page.on('dialog',lambda dialog:dialog.accept() if setup_state['accepted'] else dialog.dismiss())
+                setup_page.goto(url)
+                expect(setup_page.locator('#install-ollama')).to_be_visible()
+                assert setup_state['plans']==0 and setup_state['installs']==0
+                setup_page.locator('#engine-amd').check()
+                # Explicit user choice remains selected if observer refreshes.
+                setup_page.locator('#engine-amd').dispatch_event('change')
+                setup_page.locator('#install-ollama').click()
+                expect(setup_page.locator('#engine-start-feedback')).to_contain_text('Installation annulée')
+                assert setup_state['plans']==1 and setup_state['installs']==0
+                setup_state['accepted']=True
+                setup_page.locator('#install-ollama').click()
+                expect(setup_page.locator('#engine-start-feedback')).to_contain_text('25 %')
+                expect(setup_page.locator('#cancel-engine-install')).to_be_visible()
+                setup_page.locator('#cancel-engine-install').click()
+                expect(setup_page.locator('#cancel-engine-install')).to_be_hidden(timeout=12000)
+                assert setup_state['plans']==2 and setup_state['installs']==1 and setup_state['cancelled']==1
+                setup_page.close()
+                print('PASS assistant installation : consentement, option AMD, progression et annulation simulés')
+
                 page.set_viewport_size({'width':1200,'height':900});page.locator('button[data-kind=texte]').click();page.locator('#prompt').fill('Test');page.locator('#generate').click();expect(page.locator('#state')).to_have_text('Terminé', timeout=10000);assert 'Bonjour test' in page.locator('#result').inner_text();print('PASS chat simulé dans l’interface')
                 with page.expect_download() as d:page.locator('#files button').first.click()
                 assert d.value.suggested_filename=='reponse.txt';assert pathlib.Path(d.value.path()).read_text()=='Bonjour test';print('PASS téléchargement natif sans blob mémoire')
