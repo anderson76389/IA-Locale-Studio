@@ -662,7 +662,7 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 202, j)
 	case "POST /api/stop":
 		s.mu.Lock()
-		if s.active() && s.cancel != nil && (s.job.Kind == "texte" || s.job.Kind == "code" || s.job.Kind == "image" || s.job.Kind == "video" || s.job.Kind == "musique" || s.job.Kind == "pull" || s.job.Kind == "engine-install") {
+		if s.active() && s.cancel != nil && (s.job.Kind == "texte" || s.job.Kind == "code" || s.job.Kind == "image" || s.job.Kind == "video" || s.job.Kind == "musique" || s.job.Kind == "pull" || s.job.Kind == "engine-install" || s.job.Kind == "comfy-install") {
 			s.job.State = "stopping"
 			s.cancel()
 			s.mu.Unlock()

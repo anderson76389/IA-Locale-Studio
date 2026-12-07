@@ -29,6 +29,7 @@ type comfyLayout struct {
 }
 type comfySetup struct {
  CanStart bool `json:"can_start"`
+ CanInstall bool `json:"can_install"`
  Installs []comfyLayout `json:"installs"`
 }
 func defaultComfy(base string)bool{
@@ -71,7 +72,7 @@ func findComfyAt(root,platform string)[]comfyLayout{
 }
 func (s *Studio) setupComfy()comfySetup{
  installs:=findComfyAt(s.root,runtime.GOOS)
- return comfySetup{CanStart:defaultComfy(s.comfy)&&len(installs)>0,Installs:installs}
+ return comfySetup{CanStart:defaultComfy(s.comfy)&&len(installs)>0,CanInstall:s.canInstallComfy(),Installs:installs}
 }
 type comfyStartRequest struct{
  Layout string `json:"layout"`
@@ -205,6 +206,7 @@ func buildImagePreset(q imagePresetRequest,seed uint32)(map[string]any,error){
  },nil
 }
 func(s *Studio) comfyAPI(w http.ResponseWriter,r *http.Request){
+ if r.URL.Path=="/api/comfy/install"||r.URL.Path=="/api/comfy/install/plan"{s.comfyInstallAPI(w,r);return}
  if r.URL.Path=="/api/comfy/media-inventory"||r.URL.Path=="/api/comfy/media-workflow"{s.mediaPresetAPI(w,r);return}
  switch r.Method+" "+r.URL.Path{
  case "POST /api/comfy/start":
