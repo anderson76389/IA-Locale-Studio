@@ -13,7 +13,6 @@ import (
  "net/http"
  "path"
  "strings"
- "sync"
  "time"
 )
 
@@ -63,27 +62,21 @@ func nodeOptions(n presetNode,key,want string)[]string{
  return result
 }
 func (s *Studio) presetNodes(ctx context.Context,classes []string)(map[string]presetNode,error){
- ctx,cancel:=context.WithTimeout(ctx,12*time.Second);defer cancel()
- type result struct{name string;node presetNode;err error}
- out:=make(chan result,len(classes))
- var wg sync.WaitGroup
- // Bounded list of core node names defined below, never supplied by a caller.
- for _,name:=range classes{
-  wg.Add(1)
-  go func(name string){
-   defer wg.Done()
-   var info map[string]presetNode
-   e:=api(ctx,s.c,s.comfy,"/object_info/"+name,nil,&info)
-   n,ok:=info[name]
-   if e==nil&&!ok{e=fmt.Errorf("Nœud %s indisponible",name)}
-   out<-result{name,n,e}
-  }(name)
- }
- wg.Wait();close(out)
+ ctx,cancel:=context.WithTimeout(ctx,20*time.Second);defer cancel()
+ // Avoid a burst of ten concurrent connections. ComfyUI enumerates files
+ // for loader schemas and a small HTTP server may have a short listen queue,
+ // particularly on Windows. Sequential requests also keep memory bounded.
  nodes:=map[string]presetNode{}
- var missing []string
- for r:=range out{if r.err!=nil{missing=append(missing,r.name)}else{nodes[r.name]=r.node}}
- if len(missing)>0{return nil,fmt.Errorf("ComfyUI inaccessible ou trop ancien ; nœuds requis : %s",strings.Join(missing,", "))}
+ for _,name:=range classes{
+  if e:=ctx.Err();e!=nil{return nil,fmt.Errorf("Inventaire ComfyUI interrompu : %w",e)}
+  var info map[string]presetNode
+  if e:=api(ctx,s.c,s.comfy,"/object_info/"+name,nil,&info);e!=nil{
+   return nil,fmt.Errorf("Inventaire ComfyUI : %s (%w). Vérifiez le moteur et réessayez",name,e)
+  }
+  n,ok:=info[name]
+  if !ok{return nil,fmt.Errorf("Nœud ComfyUI requis absent : %s. Mettez le moteur à jour",name)}
+  nodes[name]=n
+ }
  return nodes,nil
 }
 func (s *Studio) mediaInventory(ctx context.Context,kind string)(mediaInventory,map[string]presetNode,error){

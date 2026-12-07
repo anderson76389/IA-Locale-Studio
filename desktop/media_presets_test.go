@@ -7,6 +7,9 @@ import (
  "os"
  "strings"
  "testing"
+ "time"
+ "context"
+ "sync/atomic"
 )
 
 func videoRequest()mediaPresetRequest{
@@ -76,4 +79,27 @@ func TestPreviewHeaders(t *testing.T){
  if w:=req(t,s,"GET",base+"&inline=1",nil,false);w.Code!=403{t.Fatal(w.Code)}
  if w:=req(t,s,"GET",base,nil,true);w.Code!=200||!strings.HasPrefix(w.Header().Get("Content-Disposition"),"attachment"){t.Fatal(w.Code,w.Header())}
  if w:=req(t,s,"GET",base+"&inline=1",nil,true);w.Code!=200||!strings.HasPrefix(w.Header().Get("Content-Disposition"),"inline")||w.Header().Get("Content-Type")!="video/mp4"{t.Fatal(w.Code,w.Header())}
+}
+
+func TestPresetInventoryNoConnectionBurst(t *testing.T){
+ var active,peak,calls atomic.Int32
+ s:=studioWith(t,func(w http.ResponseWriter,r *http.Request){
+  current:=active.Add(1)
+  defer active.Add(-1)
+  for old:=peak.Load();current>old&&!peak.CompareAndSwap(old,current);old=peak.Load(){}
+  calls.Add(1)
+  time.Sleep(25*time.Millisecond)
+  node:=strings.TrimPrefix(r.URL.Path,"/object_info/")
+  writeJSON(w,200,map[string]any{node:map[string]any{}})
+ })
+ names:=[]string{"UNETLoader","CLIPLoader","VAELoader","ModelSamplingSD3","CLIPTextEncode","EmptyHunyuanLatentVideo","KSampler","VAEDecode","CreateVideo","SaveVideo"}
+ nodes,e:=s.presetNodes(context.Background(),names)
+ if e!=nil||len(nodes)!=10||calls.Load()!=10||peak.Load()!=1{t.Fatal(len(nodes),e,calls.Load(),peak.Load())}
+ ctx,cancel:=context.WithCancel(context.Background());cancel()
+ if _,e=s.presetNodes(ctx,names);e==nil{t.Fatal("ignored cancelled context")}
+ if calls.Load()!=10{t.Fatal("made requests after cancellation")}
+}
+func TestPresetInventoryMissingNode(t *testing.T){
+ s:=studioWith(t,func(w http.ResponseWriter,r *http.Request){writeJSON(w,200,map[string]any{})})
+ if _,e:=s.presetNodes(context.Background(),[]string{"SaveVideo"});e==nil||!strings.Contains(e.Error(),"SaveVideo"){t.Fatal(e)}
 }

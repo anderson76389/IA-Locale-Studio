@@ -346,7 +346,7 @@ async function detectMediaModels(category){
  loadingCheckpoints=true;renderComfySetup();
  const video=category==='video',prefix=video?'video':'music';
  const feedback=$(prefix+'-preset-feedback');
- feedback.textContent='Recherche dans ComfyUI…';
+ feedback.textContent='Vérification des modèles et des nœuds locaux dans ComfyUI…';
  try{
   const inv=await api('comfy/media-inventory?'+new URLSearchParams({kind:category}));
   fillPresetSelect(prefix+'-model',inv.model||[]);

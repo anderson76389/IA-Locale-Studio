@@ -161,6 +161,10 @@ def run():
                 expect(page.locator('#video-preset-controls')).to_be_visible()
                 expect(page.locator('#workflow-file-controls')).to_be_hidden()
                 page.locator('#video-detect').click()
+                # Wait for the full, bounded engine inventory rather than an
+                # arbitrary 5-second DOM deadline; report the real failure.
+                expect(page.locator('#video-detect')).to_be_enabled(timeout=25000)
+                expect(page.locator('#video-preset-feedback')).to_contain_text('Tous les fichiers attendus sont détectés')
                 expect(page.locator('#video-model')).to_have_value('wan2.1_t2v_1.3B_fp16.safetensors')
                 expect(page.locator('#video-model option[value="wrong.safetensors"]')).to_have_count(0)
                 expect(page.locator('#video-clip')).to_have_value('umt5_xxl_fp8_e4m3fn_scaled.safetensors')
@@ -183,6 +187,8 @@ def run():
                 expect(page.locator('#video-preset-controls')).to_be_hidden()
                 expect(page.locator('#music-preset-controls')).to_be_visible()
                 page.locator('#music-detect').click()
+                expect(page.locator('#music-detect')).to_be_enabled(timeout=25000)
+                expect(page.locator('#music-preset-feedback')).to_contain_text('Tous les fichiers attendus sont détectés')
                 expect(page.locator('#music-model')).to_have_value('ace_step_v1_3.5b.safetensors')
                 page.locator('#music-seconds').select_option('20')
                 page.locator('#music-lyrics').fill('[verse] Bonjour la montagne')
