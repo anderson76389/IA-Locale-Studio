@@ -159,6 +159,47 @@ def run():
                 setup_page.close()
                 print('PASS assistant installation : consentement, option AMD, progression et annulation simulés')
 
+                # Simulated metadata and job endpoints, no multi-GB download.
+                model_page=browser.new_page(viewport={'width':390,'height':844})
+                model_state={'accepted':False,'plans':0,'installs':0,'cancelled':0,'job':{}}
+                model_page.route('**/api/update/check',lambda route:route.fulfill(json={'current':'0.2.40','latest':'0.2.40','available':False,'size':7400000}))
+                model_page.route('**/api/status',lambda route:route.fulfill(json={'models':[],'ollama_error':'fixture absent','comfy_error':'fixture absent','root':tmp,'comfy_setup':{'can_start':True,'installs':[{'id':'manual-venv','label':'Fixture ComfyUI'}]}}))
+                def model_plan(route):
+                    model_state['plans']+=1
+                    assert route.request.post_data_json=={'kind':'video','layout':'manual-venv'}
+                    route.fulfill(json={'total_bytes':9000000000,'fingerprint':'b'*64,'assets':[{'name':'wan2.1_t2v_1.3B_fp16.safetensors','existing':False}]})
+                def model_install(route):
+                    model_state['installs']+=1
+                    assert route.request.post_data_json=={'kind':'video','layout':'manual-venv','fingerprint':'b'*64}
+                    model_state['job']={'id':'fixture-model','kind':'model-install','state':'running','text':'Téléchargement de test','progress':'25 %','files':[]}
+                    route.fulfill(status=202,json=model_state['job'])
+                def model_cancel(route):
+                    model_state['cancelled']+=1
+                    model_state['job']={**model_state['job'],'state':'stopped','text':'Téléchargement annulé','progress':''}
+                    route.fulfill(json={'requested':True})
+                model_page.route('**/api/comfy/models/plan',model_plan)
+                model_page.route('**/api/comfy/models/install',model_install)
+                model_page.route('**/api/job',lambda route:route.fulfill(json=model_state['job']))
+                model_page.route('**/api/stop',model_cancel)
+                model_page.on('dialog',lambda dialog:dialog.accept() if model_state['accepted'] else dialog.dismiss())
+                model_page.goto(url)
+                model_page.locator('button[data-kind=video]').click()
+                expect(model_page.locator('#media-install')).to_be_visible(timeout=15000)
+                expect(model_page.locator('#media-install-layout')).to_have_value('manual-venv')
+                assert model_state['plans']==0 and model_state['installs']==0
+                model_page.locator('#media-install').click()
+                expect(model_page.locator('#media-install-feedback')).to_contain_text('Téléchargement annulé')
+                assert model_state['plans']==1 and model_state['installs']==0
+                model_state['accepted']=True
+                model_page.locator('#media-install').click()
+                expect(model_page.locator('#media-install-feedback')).to_contain_text('25 %')
+                expect(model_page.locator('#media-install-cancel')).to_be_visible()
+                model_page.locator('#media-install-cancel').click()
+                expect(model_page.locator('#media-install-cancel')).to_be_hidden(timeout=12000)
+                assert model_state['plans']==2 and model_state['installs']==1 and model_state['cancelled']==1
+                model_page.close()
+                print('PASS téléchargement de modèles : destination, consentement, progression et annulation simulés')
+
                 page.set_viewport_size({'width':1200,'height':900});page.locator('button[data-kind=texte]').click();page.locator('#prompt').fill('Test');page.locator('#generate').click();expect(page.locator('#state')).to_have_text('Terminé', timeout=10000);assert 'Bonjour test' in page.locator('#result').inner_text();print('PASS chat simulé dans l’interface')
                 with page.expect_download() as d:page.locator('#files button').first.click()
                 assert d.value.suggested_filename=='reponse.txt';assert pathlib.Path(d.value.path()).read_text()=='Bonjour test';print('PASS téléchargement natif sans blob mémoire')
