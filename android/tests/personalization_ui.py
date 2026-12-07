@@ -114,16 +114,28 @@ def check_webui():
             with opener.open(request,timeout=15) as result:
                 raw=result.read();return result.status,raw,result.headers
         except urllib.error.HTTPError as error:return error.code,error.read(),error.headers
-    def job(prompt,kind="Texte",limit=300):
-        code,raw,_=req("/api/generate",{"kind":kind,"prompt":prompt})
+    def job(prompt,kind="Texte",limit=300,max_tokens=None):
+        payload={"kind":kind,"prompt":prompt}
+        if max_tokens is not None:
+            payload["max_tokens"]=max_tokens
+        code,raw,_=req("/api/generate",payload)
         assert code==200,raw.decode()
+        started=json.loads(raw)
+        job_id=started["id"]
+        assert job_id and started["state"] in ("running","done"), started
         deadline=time.monotonic()+limit
+        status=started
         while time.monotonic()<deadline:
             code,raw,_=req("/api/status");assert code==200
             status=json.loads(raw)
+            assert status["id"]==job_id, "Unexpected WebUI job"
             if status["state"]=="done":return status
             if status["state"]=="error":raise AssertionError(status["message"])
             time.sleep(.7)
+        print("WebUI timeout:",status.get("state"),status.get("message"),flush=True)
+        print(adb("logcat","-d","-s","ClaudeNative:D","AndroidRuntime:E")[-12000:],flush=True)
+        if status.get("webBusy"):
+            req("/api/stop",{})
         raise AssertionError("WebUI job timeout")
     try:
         assert req("/api/status",authenticated=False)[0]==403
@@ -136,8 +148,13 @@ def check_webui():
         assert req("/api/generate",{"kind":"Inconnu","prompt":"test"})[0]==400
         assert job("/calcul 2+3*4",limit=20)["answer"]=="14"
         assert "Information" in job("/memoriser Je prefere le the",limit=20)["answer"]
-        # Actual installed GGUF, not a mock response.
-        response=job("Reply with OK")
+        # Validate the optional budget and keep actual GGUF inference in CI.
+        # A tiny answer should not consume the default 384-token budget on
+        # CPU-only emulators. The production default is unchanged.
+        for invalid in (0,15,385,1.5,"32"):
+            assert req("/api/generate",{"kind":"Texte","prompt":"test","max_tokens":invalid})[0]==400
+        assert req("/api/generate",{"kind":"Image","prompt":"test","max_tokens":32})[0]==400
+        response=job("Reply with OK",max_tokens=32)
         assert response["answer"].strip()
         assert req("/api/new",{"kind":"Texte"})[0]==200
         print("PASS : WebUI HTTP authentifié, calculatrice, mémoire et inférence GGUF locale",flush=True)

@@ -1420,10 +1420,19 @@ public final class MainActivity extends Activity {
         boolean creating=!("Texte".equals(kind)||"Code".equals(kind));
         boolean command=!creating&&personal.handles(q);
         if(!command&&(!nativeReady||model==null))throw new IOException("Installez et sélectionnez un modèle GGUF dans Claude");
-        startWebGeneration(kind,q,creating,command);
+        // Optional response length for real text/code inference. Media grammars
+        // still need their full budget; old WebUI clients keep the same default.
+        int maxTokens=creating?1024:384;
+        if(body.has("max_tokens")){
+            Object value=body.opt("max_tokens");
+            if(creating||!(value instanceof Integer)||((Integer)value)<16||((Integer)value)>384)
+                throw new IOException("Limite de réponse Texte/Code : 16 à 384 tokens");
+            maxTokens=(Integer)value;
+        }
+        startWebGeneration(kind,q,creating,command,maxTokens);
         return webStatus();
     }
-    private void startWebGeneration(String kind,String q,boolean creating,boolean command){
+    private void startWebGeneration(String kind,String q,boolean creating,boolean command,int maxTokens){
         final File selected=model;
         final String previous=creating?null:webThreads.get(kind),next=previous==null?java.util.UUID.randomUUID().toString():previous;
         final boolean retain=!command&&canCache(selected);
@@ -1444,7 +1453,7 @@ public final class MainActivity extends Activity {
                     String request=creating?MediaWorkshop.instructions(kind)+q:recent+context+("Code".equals(kind)?"Réponds avec du code et des explications utiles :\n":"")+q;
                     android.os.PowerManager pm=(android.os.PowerManager)getSystemService(Context.POWER_SERVICE);
                     int threads=ResponseBuffer.workerThreads(Runtime.getRuntime().availableProcessors(),pm!=null&&pm.isPowerSaveMode(),pm!=null&&android.os.Build.VERSION.SDK_INT>=29?pm.getCurrentThermalStatus():0);
-                    byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,threads,creating?MediaWorkshop.grammar(kind):null,key,retain,null);
+                    byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),maxTokens,threads,creating?MediaWorkshop.grammar(kind):null,key,retain,null);
                     if(result==null)throw new IOException("Réponse locale indisponible");
                     answer=new String(result,StandardCharsets.UTF_8);
                     if(creating)resultFile=MediaWorkshop.render(creation(next),kind,answer,cancelled::get);

@@ -35,7 +35,7 @@ async function status(){
   const s=await request('status');
   $('model').textContent=s.model?'Modèle : '+s.model:'Choisir un modèle dans Claude sur le téléphone';
   $('status').textContent=s.message||'Prêt';
-  working=s.busy;$('send').disabled=s.busy;$('stop').disabled=!s.webBusy;$('fresh').disabled=s.busy;
+  working=s.busy;$('max-tokens').disabled=s.busy;$('send').disabled=s.busy;$('stop').disabled=!s.webBusy;$('fresh').disabled=s.busy;
   document.querySelectorAll('nav button').forEach(b=>b.disabled=s.busy);
   if(s.id&&s.state==='done'&&(s.id!==lastId||lastState!=='done')){
    lastId=s.id;lastState=s.state;
@@ -45,13 +45,13 @@ async function status(){
  }catch(e){$('status').textContent=e.message+' — ouvrez de nouveau WebUI depuis Claude.';$('send').disabled=true;$('stop').disabled=true;$('fresh').disabled=true}
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
- if(working)return;kind=b.dataset.kind;document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));clearMedia();draw()
+ if(working)return;kind=b.dataset.kind;$('response-limit').hidden=kind!=='Texte'&&kind!=='Code';document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));clearMedia();draw()
 });
 $('form').onsubmit=async e=>{
  e.preventDefault();if(working)return;
  const q=$('prompt').value.trim();if(!q)return;
  $('send').disabled=true;
- try{await request('generate',{kind,prompt:q});$('prompt').value='';clearMedia();await status()}catch(e){$('status').textContent=e.message;$('send').disabled=false}
+ try{const payload={kind,prompt:q};if(kind==='Texte'||kind==='Code')payload.max_tokens=Number($('max-tokens').value);await request('generate',payload);$('prompt').value='';clearMedia();await status()}catch(e){$('status').textContent=e.message;$('send').disabled=false}
 };
 $('stop').onclick=async()=>{try{await request('stop',{});await status()}catch(e){$('status').textContent=e.message}};
 $('fresh').onclick=async()=>{try{await request('new',{kind});chats[kind]=[];clearMedia();draw();await status()}catch(e){$('status').textContent=e.message}};
