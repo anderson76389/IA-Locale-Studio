@@ -661,7 +661,7 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 202, j)
 	case "POST /api/stop":
 		s.mu.Lock()
-		if s.active() && s.cancel != nil && (s.job.Kind == "texte" || s.job.Kind == "code" || s.job.Kind == "image" || s.job.Kind == "video" || s.job.Kind == "musique" || s.job.Kind == "pull") {
+		if s.active() && s.cancel != nil && (s.job.Kind == "texte" || s.job.Kind == "code" || s.job.Kind == "image" || s.job.Kind == "video" || s.job.Kind == "musique" || s.job.Kind == "pull" || s.job.Kind == "engine-install") {
 			s.job.State = "stopping"
 			s.cancel()
 			s.mu.Unlock()
@@ -717,6 +717,21 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 202, j)
+ case "POST /api/engine/install/plan":
+  var q struct{AMD bool `json:"amd"`}
+  if e:=decode(w,r,&q);e!=nil {reject(w,400,"Requête invalide");return}
+  if !portableInstallAvailable(s){reject(w,409,"Installation portable indisponible");return}
+  c:=engineHTTP();defer c.CloseIdleConnections()
+  p,e:=fetchEnginePlan(r.Context(),c,q.AMD)
+  if e!=nil {reject(w,502,e.Error());return}
+  writeJSON(w,200,p)
+ case "POST /api/engine/install":
+  var q struct{AMD bool `json:"amd"`;Fingerprint string `json:"fingerprint"`}
+  if e:=decode(w,r,&q);e!=nil||!digestPattern.MatchString(q.Fingerprint){reject(w,400,"Vérifiez la version avant installation");return}
+  if !portableInstallAvailable(s){reject(w,409,"Installation portable indisponible");return}
+  j,e:=s.start("engine-install",func(ctx context.Context,_ string)error{return s.installPortableOllama(ctx,q.AMD,q.Fingerprint)})
+  if e!=nil{reject(w,409,e.Error());return}
+  writeJSON(w,202,j)
  case "POST /api/engine/start":
   var q struct{}
   if e:=decode(w,r,&q);e!=nil {reject(w,400,"Requête invalide");return}

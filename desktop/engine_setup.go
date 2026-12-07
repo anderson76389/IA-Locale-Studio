@@ -17,6 +17,7 @@ type ollamaSetup struct {
  Installed bool `json:"installed"`
  CanStart bool `json:"can_start"`
  Portable bool `json:"portable"`
+ CanInstall bool `json:"can_install"`
 }
 
 func defaultOllama(base string) bool {
@@ -45,7 +46,7 @@ func findOllama(root string)(string,bool) {
 
 func (s *Studio) setupOllama() ollamaSetup {
  exe,portable:=findOllama(s.root)
- return ollamaSetup{Installed:exe!="",CanStart:exe!=""&&defaultOllama(s.ollama),Portable:portable}
+ return ollamaSetup{Installed:exe!="",CanStart:exe!=""&&defaultOllama(s.ollama),Portable:portable,CanInstall:portableInstallAvailable(s)}
 }
 
 func engineEnv(base []string, portableModels string) []string {
