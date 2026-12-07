@@ -62,7 +62,7 @@ func linuxComfyEnv(base []string)[]string{
   if ok&&(strings.HasPrefix(k,"GIT_")||strings.HasPrefix(k,"PIP_")||strings.HasPrefix(k,"PYTHON")||strings.HasPrefix(k,"HF_")||strings.HasPrefix(k,"HUGGINGFACE_")||strings.HasPrefix(k,"TRANSFORMERS_")||k=="LD_PRELOAD"||k=="LD_LIBRARY_PATH"||k=="VIRTUAL_ENV"){continue}
   out=append(out,v)
  }
- return append(out,"GIT_CONFIG_NOSYSTEM=1","GIT_CONFIG_GLOBAL=/dev/null","GIT_TERMINAL_PROMPT=0","GIT_LFS_SKIP_SMUDGE=1","PIP_CONFIG_FILE=/dev/null","PIP_DISABLE_PIP_VERSION_CHECK=1","PYTHONNOUSERSITE=1","HF_HUB_OFFLINE=1","TRANSFORMERS_OFFLINE=1","HF_DATASETS_OFFLINE=1")
+ return append(out,"GIT_CONFIG_NOSYSTEM=1","GIT_CONFIG_GLOBAL=/dev/null","GIT_TERMINAL_PROMPT=0","GIT_LFS_SKIP_SMUDGE=1","PIP_CONFIG_FILE=/dev/null","PIP_DISABLE_PIP_VERSION_CHECK=1","PYTHONNOUSERSITE=1","HF_HUB_OFFLINE=1","TRANSFORMERS_OFFLINE=1","HF_DATASETS_OFFLINE=1","PIP_REQUIRE_VIRTUALENV=1")
 }
 type comfyLinuxStep struct{
  name,exe string
