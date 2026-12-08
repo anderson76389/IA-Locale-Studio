@@ -29,6 +29,8 @@ public final class MainActivity extends Activity {
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private volatile boolean foreground;
     private volatile boolean streamAccepting;
+    private volatile long lastStreamDelivery=-1;
+    private volatile int streamInterval=180;
     private long previewRevision;
     private ScrollView chatScroll;
     private boolean fingerOnChat;
@@ -40,14 +42,19 @@ public final class MainActivity extends Activity {
     private final Runnable expireCache = this::releaseModelSoon;
     private final Runnable streamTick=()->{
         streamScheduled.set(false);
-        if(foreground && activeStream!=null && !isDestroyed())drainStream();
+        if(foreground && activeStream!=null && !isDestroyed()){
+            lastStreamDelivery=android.os.SystemClock.uptimeMillis();
+            drainStream();
+        }
     };
 
     // Called from JNI's worker via ResponseBuffer. No polling and at most
     // one pending UI delivery, even if rendering is temporarily delayed.
     private void signalStream(){
-        if(streamAccepting&&foreground&&streamScheduled.compareAndSet(false,true))
-            ui.post(streamTick);
+        if(streamAccepting&&foreground&&streamScheduled.compareAndSet(false,true)){
+            long delay=InferencePolicy.deliveryDelay(android.os.SystemClock.uptimeMillis(),lastStreamDelivery,streamInterval);
+            ui.postDelayed(streamTick,delay);
+        }
     }
     // Metadata requests are independent of inference. Only an explicit
     // download/installation reserves the normal operation worker.
@@ -386,12 +393,18 @@ public final class MainActivity extends Activity {
         liveAnswer=null;
     }
 
-    private boolean canCache(File file){
+    private String performanceMode(){return InferencePolicy.normalize(getPreferences(0).getString("performance-mode","auto"));}
+    private InferencePolicy inferencePolicy(){
+        android.os.PowerManager pm=(android.os.PowerManager)getSystemService(Context.POWER_SERVICE);
+        return InferencePolicy.choose(performanceMode(),Runtime.getRuntime().availableProcessors(),
+            pm!=null&&pm.isPowerSaveMode(),pm!=null&&android.os.Build.VERSION.SDK_INT>=29?pm.getCurrentThermalStatus():0);
+    }
+    private boolean canCache(File file,boolean creating,InferencePolicy policy){
         android.app.ActivityManager am=(android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
-        if(am==null || !foreground)return false;
+        if(am==null||file==null||!foreground||policy.cacheMs==0||creating)return false;
         android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
         am.getMemoryInfo(info);
-        return ResponseBuffer.shouldCache(file.length(),info.availMem,am.isLowRamDevice(),info.lowMemory);
+        return policy.allowCache(file.length(),info.availMem,am.isLowRamDevice(),info.lowMemory,foreground,creating);
     }
 
     private void releaseModelSoon(){
@@ -404,9 +417,11 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void scheduleCacheRelease(){
+    private void scheduleCacheRelease(boolean retained){
         ui.removeCallbacks(expireCache);
-        if(foreground&&!isDestroyed())ui.postDelayed(expireCache,30000);
+        if(!retained)return;
+        long delay=inferencePolicy().cacheMs;
+        if(foreground&&!isDestroyed()&&delay>0)ui.postDelayed(expireCache,delay);
         else releaseModelSoon();
     }
 
@@ -653,7 +668,7 @@ public final class MainActivity extends Activity {
         moveDrawer(0);
     }
 
-    private static native byte[] generateNative(String path, byte[] input, int maxTokens, int threads, String grammar, String cacheKey, boolean keepModel, ResponseBuffer listener);
+    private static native byte[] generateNative(String path, byte[] input, int maxTokens, int threads, int batch, int poll, int snapshotMs, String grammar, String cacheKey, boolean keepModel, ResponseBuffer listener);
     private static native void releaseNativeCache();
     private static native void resetStop();
     private static native void stopNative();
@@ -1435,7 +1450,8 @@ public final class MainActivity extends Activity {
     private void startWebGeneration(String kind,String q,boolean creating,boolean command,int maxTokens){
         final File selected=model;
         final String previous=creating?null:webThreads.get(kind),next=previous==null?java.util.UUID.randomUUID().toString():previous;
-        final boolean retain=!command&&canCache(selected);
+        final InferencePolicy policy=inferencePolicy();
+        final boolean retain=!command&&canCache(selected,creating,policy);
         final String key=command?"":selected.getAbsolutePath()+":"+selected.length()+":"+selected.lastModified();
         webId=java.util.UUID.randomUUID().toString();webKind=kind;webPrompt=q;webState="running";webAnswer="";webOutput=null;
         webMessage=command?"Exécution de l’outil local…":"Calcul local sur le téléphone…";
@@ -1451,9 +1467,7 @@ public final class MainActivity extends Activity {
                     String context=creating?"":personal.context();
                     String recent=previous==null?"":conversations.recent(previous,context.isEmpty()?2200:1200);
                     String request=creating?MediaWorkshop.instructions(kind)+q:recent+context+("Code".equals(kind)?"Réponds avec du code et des explications utiles :\n":"")+q;
-                    android.os.PowerManager pm=(android.os.PowerManager)getSystemService(Context.POWER_SERVICE);
-                    int threads=ResponseBuffer.workerThreads(Runtime.getRuntime().availableProcessors(),pm!=null&&pm.isPowerSaveMode(),pm!=null&&android.os.Build.VERSION.SDK_INT>=29?pm.getCurrentThermalStatus():0);
-                    byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),maxTokens,threads,creating?MediaWorkshop.grammar(kind):null,key,retain,null);
+                    byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),maxTokens,policy.threads,policy.batch,policy.poll,policy.snapshotMs,creating?MediaWorkshop.grammar(kind):null,key,retain,null);
                     if(result==null)throw new IOException("Réponse locale indisponible");
                     answer=new String(result,StandardCharsets.UTF_8);
                     if(creating)resultFile=MediaWorkshop.render(creation(next),kind,answer,cancelled::get);
@@ -1468,7 +1482,7 @@ public final class MainActivity extends Activity {
                 ui.post(()->{
                     if(isDestroyed())return;
                     webThreads.put(kind,next);webOutput=file;webAnswer=text;webState="done";webMessage="Terminé · enregistré dans l’historique";
-                    webBusy=false;finishJob("WebUI · terminé.");scheduleCacheRelease();
+                    webBusy=false;finishJob("WebUI · terminé.");scheduleCacheRelease(retain);
                 });
             }catch(Exception e){
                 if(nativeReady)releaseNativeCache();
@@ -1623,9 +1637,29 @@ public final class MainActivity extends Activity {
         if(busy)return;
         LinearLayout list=column();android.app.Dialog dialog=page("Performances",false,list,this::showSettingsPage);
         LinearLayout engine=group(list,"Moteur local");
+        InferencePolicy policy=inferencePolicy();
+        row(engine,"gauge","Mode de calcul",InferencePolicy.title(performanceMode())+" · "+policy.threads+" thread(s) de calcul",()->{
+            String[] modes={InferencePolicy.AUTO,InferencePolicy.ECO,InferencePolicy.FAST};
+            String[] titles={"Automatique — équilibre","Économie — moins de consommation","Rapide — priorité au calcul"};
+            int current=java.util.Arrays.asList(modes).indexOf(performanceMode());
+            new android.app.AlertDialog.Builder(this).setTitle("Mode de calcul")
+                .setSingleChoiceItems(titles,current,(choice,index)->{
+                    getPreferences(0).edit().putString("performance-mode",modes[index]).apply();
+                    releaseModelSoon();choice.dismiss();dialog.dismiss();showPerformanceSettings();
+                }).setNegativeButton("Annuler",null).show();
+        });
         row(engine,"test","Tester hors ligne","Vérifier le calcul sur l’appareil",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
         row(engine,"bolt","Libérer le modèle de la mémoire","Vider le cache sans effacer les données",()->{dialog.dismiss();releaseModelSoon();state.setText("Libération du cache demandée.");});
-        TextView detail=MobileChrome.caption(this,"Le calcul s’adapte au mode économie et à la température. Le cache dépend de la mémoire disponible.",13);
+        LinearLayout measured=group(list,"Mesures sur cet appareil");
+        android.app.ActivityManager am=(android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
+        if(am!=null){
+            android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(info);
+            row(measured,"memory","RAM système disponible",String.format(java.util.Locale.FRANCE,"%.2f Gio / %.2f Gio",info.availMem/1073741824.0,info.totalMem/1073741824.0),null);
+        }
+        row(measured,"cpu","Calcul CPU local",policy.threads+" thread(s) · contexte 2048 tokens",null);
+        row(measured,"bolt","Cache de modèles",policy.cacheMs==0?"Désactivé":("Au plus "+(policy.cacheMs/1000)+" s après le calcul, si la RAM le permet"),null);
+        TextView detail=MobileChrome.caption(this,"Les mesures sont prises à l’ouverture. Le mode économie d’Android et la température restent prioritaires. Aucun modèle n’est installé automatiquement.",13);
         detail.setPadding(dp(10),dp(14),dp(10),0);list.addView(detail);
         showFullPage(dialog);
     }
@@ -2060,6 +2094,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop(){
         foreground=false;unregisterUpdateNetwork();
+        ui.removeCallbacks(streamTick);streamScheduled.set(false);
         clearFollow();
         if(player!=null){player.release();player=null;}
         if(videoPreview!=null&&videoPreview.isPlaying())videoPreview.pause();
@@ -2147,7 +2182,8 @@ public final class MainActivity extends Activity {
         final boolean creating=media(), coding=code;
         final String kind=workshop, previousThread=thread;
         final String nextThread=previousThread==null?java.util.UUID.randomUUID().toString():previousThread;
-        final boolean retain=canCache(selected);
+        final InferencePolicy policy=inferencePolicy();
+        final boolean retain=canCache(selected,creating,policy);
         final String cacheKey=selected.getAbsolutePath()+":"+selected.length()+":"+selected.lastModified();
         final ResponseBuffer buffer=creating?null:new ResponseBuffer(this::signalStream);
         ui.removeCallbacks(expireCache);
@@ -2165,6 +2201,8 @@ public final class MainActivity extends Activity {
             pendingAnswer=creating?null:output;
         }
         if(buffer!=null){
+            lastStreamDelivery=-1;
+            streamInterval=policy.snapshotMs;
             activeStream=buffer;
             liveAnswer=pendingAnswer;
             liveAnswer.setTextIsSelectable(false);
@@ -2177,13 +2215,7 @@ public final class MainActivity extends Activity {
                 String context=creating||test?"":personal.context();
                 String recent=previousThread==null||test?"":conversations.recent(previousThread,context.isEmpty()?2200:1200);
                 String request=creating?MediaWorkshop.instructions(kind)+q:recent+context+(coding?"Réponds avec du code et des explications utiles :\n"+q:q);
-                // Keep spare CPU capacity for UI; reduce concurrency in
-                // battery-saver or thermal pressure. Re-evaluated per request.
-                android.os.PowerManager pm=(android.os.PowerManager)getSystemService(Context.POWER_SERVICE);
-                boolean saving=pm!=null&&pm.isPowerSaveMode();
-                int thermal=pm!=null&&android.os.Build.VERSION.SDK_INT>=29?pm.getCurrentThermalStatus():0;
-                int threads=ResponseBuffer.workerThreads(Runtime.getRuntime().availableProcessors(),saving,thermal);
-                byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,threads,creating?MediaWorkshop.grammar(kind):null,cacheKey,retain,buffer);
+                byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,policy.threads,policy.batch,policy.poll,policy.snapshotMs,creating?MediaWorkshop.grammar(kind):null,cacheKey,retain,buffer);
                 if(cancelled.get())throw new IOException("Génération annulée");
                 if(result==null)throw new IOException("Réponse locale indisponible");
                 String answer=new String(result,StandardCharsets.UTF_8);
@@ -2196,7 +2228,7 @@ public final class MainActivity extends Activity {
                         if(isDestroyed())return;
                         thread=id;renderMessages();preview(file);
                         finishJob("Création enregistrée · "+file.getName());
-                        scheduleCacheRelease();
+                        scheduleCacheRelease(retain);
                     });
                     return;
                 }
@@ -2213,7 +2245,7 @@ public final class MainActivity extends Activity {
                     }else output.setText(answer);
                     finishJob(test?"Test local réussi.":"Génération terminée · réponse locale.");
                     followBottom(follow);
-                    scheduleCacheRelease();
+                    scheduleCacheRelease(retain);
                 });
             }catch(Exception e){
                 releaseNativeCache();

@@ -287,8 +287,24 @@ capture("12-modeles-installes")
 tap(empty_models["Retour"])
 tap(wait_visible("Modèles installés","Retour")["Retour"])
 tap(wait_visible("Performances")["Performances"])
-perf=wait_visible("Tester hors ligne","Libérer le modèle de la mémoire","Retour")
+perf=wait_visible("Mode de calcul","Tester hors ligne","Libérer le modèle de la mémoire","Retour")
 capture("09-parametres-performances")
+tap(perf["Mode de calcul"])
+tap(wait_visible("Économie — moins de consommation")["Économie — moins de consommation"])
+wait_visible("Mode de calcul","Tester hors ligne")
+# The saved preference must survive leaving/reopening the settings.
+assert re.search(r'<string name="performance-mode">eco</string>',adb("shell","run-as",PACKAGE,"cat","shared_prefs/MainActivity.xml"))
+tap(view()["Retour"])
+tap(wait_visible("Performances")["Performances"])
+tap(wait_visible("Mode de calcul")["Mode de calcul"])
+tap(wait_visible("Rapide — priorité au calcul")["Rapide — priorité au calcul"])
+wait_visible("Mode de calcul")
+assert re.search(r'<string name="performance-mode">fast</string>',adb("shell","run-as",PACKAGE,"cat","shared_prefs/MainActivity.xml"))
+tap(view()["Mode de calcul"])
+tap(wait_visible("Automatique — équilibre")["Automatique — équilibre"])
+perf=wait_visible("Mode de calcul","Retour")
+assert re.search(r'<string name="performance-mode">auto</string>',adb("shell","run-as",PACKAGE,"cat","shared_prefs/MainActivity.xml"))
+print("PASS : modes Automatique, Économie et Rapide persistants",flush=True)
 tap(perf["Retour"])
 tap(scroll_find("Confidentialité et données"))
 privacy=wait_visible("Confidentialité et données","Sur cet appareil","Espace disponible","Retour")
@@ -434,6 +450,8 @@ for category, question in [("Texte", "Reply with OK"), ("Code", "Print 42 in Pyt
 stream_log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
 assert "first response snapshot" in stream_log, "Native streaming callback missing"
 assert "response displayed progressively" in stream_log, "UI never consumed a response snapshot"
+assert re.search(r"adaptive policy; threads=[1-3] batch=2048 ubatch=(128|256) pool=(internal|external) poll=0 snapshot_ms=(180|250|350)",stream_log), "Adaptive default policy was not used by native generation"
+assert "prefill finished;" in stream_log, "Native batched prefill not observed"
 print("PASS : snapshots natifs affichés par l'interface")
 for line in stream_log.splitlines():
     if "model cache" in line or "model load" in line:

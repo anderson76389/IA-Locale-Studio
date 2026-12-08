@@ -1,0 +1,45 @@
+package fr.ialocale.mobile;
+
+/** One conservative policy for the native chat and the local WebUI.
+ * Modes adjust resource use, never the output token limit or model choice.
+ * Thermal and system battery-saver limits take precedence over user mode. */
+final class InferencePolicy {
+    static final String AUTO="auto", ECO="eco", FAST="fast";
+    static final long MIB=1024L*1024L;
+    final int threads,batch,poll,snapshotMs;
+    final long cacheMs;
+    private InferencePolicy(int threads,int batch,int poll,int snapshotMs,long cacheMs){
+        this.threads=threads;this.batch=batch;this.poll=poll;this.snapshotMs=snapshotMs;this.cacheMs=cacheMs;
+    }
+    static String normalize(String value){
+        return ECO.equals(value)||FAST.equals(value)?value:AUTO;
+    }
+    static String title(String value){
+        switch(normalize(value)){
+            case ECO:return "Économie";
+            case FAST:return "Rapide";
+            default:return "Automatique";
+        }
+    }
+    static InferencePolicy choose(String mode,int processors,boolean powerSave,int thermal){
+        mode=normalize(mode);
+        // Keep at least one logical CPU free on multi-core devices; the
+        // operating system remains responsible for actual core placement.
+        int spare=Math.max(1,processors-1);
+        if(thermal>=3)return new InferencePolicy(1,128,0,350,0);
+        if(powerSave||thermal>=2||ECO.equals(mode))
+            return new InferencePolicy(Math.min(2,spare),128,0,250,0);
+        if(FAST.equals(mode))
+            return new InferencePolicy(Math.min(4,spare),256,10,120,30000);
+        return new InferencePolicy(Math.min(3,spare),256,0,180,15000);
+    }
+    boolean allowCache(long fileBytes,long availableBytes,boolean lowRam,boolean lowMemory,boolean foreground,boolean media){
+        // Avoid keeping weights resident while a video/audio/image is encoded
+        // or while Android needs the memory for another app.
+        return cacheMs>0&&foreground&&!media&&ResponseBuffer.shouldCache(fileBytes,availableBytes,lowRam,lowMemory);
+    }
+    static long deliveryDelay(long now,long previous,int interval){
+        if(previous<0)return 0;
+        return Math.max(0,Math.min(interval,interval-(now-previous)));
+    }
+}

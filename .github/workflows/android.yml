@@ -55,8 +55,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/model-tests"
           javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/ModelFiles.java android/tests/ModelFilesTest.java
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.ModelFilesTest
-          javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/ResponseBuffer.java android/tests/ResponseBufferTest.java
+          javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/ResponseBuffer.java android/app/src/main/java/fr/ialocale/mobile/InferencePolicy.java android/tests/ResponseBufferTest.java android/tests/InferencePolicyTest.java
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.ResponseBufferTest
+          java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.InferencePolicyTest
           javac -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/UpdateMetadata.java android/tests/UpdateMetadataTest.java
           java -cp "$RUNNER_TEMP/model-tests" fr.ialocale.mobile.UpdateMetadataTest
           javac -cp "$RUNNER_TEMP/model-tests" -d "$RUNNER_TEMP/model-tests" android/app/src/main/java/fr/ialocale/mobile/UpdateBannerPolicy.java android/tests/UpdateBannerPolicyTest.java
