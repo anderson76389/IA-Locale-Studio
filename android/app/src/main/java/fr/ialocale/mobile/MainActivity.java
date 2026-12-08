@@ -417,8 +417,9 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void scheduleCacheRelease(){
+    private void scheduleCacheRelease(boolean retained){
         ui.removeCallbacks(expireCache);
+        if(!retained)return;
         long delay=inferencePolicy().cacheMs;
         if(foreground&&!isDestroyed()&&delay>0)ui.postDelayed(expireCache,delay);
         else releaseModelSoon();
@@ -1481,7 +1482,7 @@ public final class MainActivity extends Activity {
                 ui.post(()->{
                     if(isDestroyed())return;
                     webThreads.put(kind,next);webOutput=file;webAnswer=text;webState="done";webMessage="Terminé · enregistré dans l’historique";
-                    webBusy=false;finishJob("WebUI · terminé.");scheduleCacheRelease();
+                    webBusy=false;finishJob("WebUI · terminé.");scheduleCacheRelease(retain);
                 });
             }catch(Exception e){
                 if(nativeReady)releaseNativeCache();
@@ -2227,7 +2228,7 @@ public final class MainActivity extends Activity {
                         if(isDestroyed())return;
                         thread=id;renderMessages();preview(file);
                         finishJob("Création enregistrée · "+file.getName());
-                        scheduleCacheRelease();
+                        scheduleCacheRelease(retain);
                     });
                     return;
                 }
@@ -2244,7 +2245,7 @@ public final class MainActivity extends Activity {
                     }else output.setText(answer);
                     finishJob(test?"Test local réussi.":"Génération terminée · réponse locale.");
                     followBottom(follow);
-                    scheduleCacheRelease();
+                    scheduleCacheRelease(retain);
                 });
             }catch(Exception e){
                 releaseNativeCache();

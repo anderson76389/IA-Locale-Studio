@@ -154,8 +154,15 @@ def check_webui():
         for invalid in (0,15,385,1.5,"32"):
             assert req("/api/generate",{"kind":"Texte","prompt":"test","max_tokens":invalid})[0]==400
         assert req("/api/generate",{"kind":"Image","prompt":"test","max_tokens":32})[0]==400
-        response=job("Reply with OK",max_tokens=32)
+        # Repeated, separate tokens guarantee >512 input tokens with the
+        # fixture tokenizer. This tests that prefill retains the whole prompt
+        # when it crosses a batch boundary. No extra model is downloaded.
+        response=job((" test"*560)+"\nReply with OK",max_tokens=16)
         assert response["answer"].strip()
+        log=adb("logcat","-d","-s","ClaudeNative:D")
+        chunks=re.findall(r"prefill finished; prompt_tokens=(\d+) chunks=(\d+)",log)
+        assert any(int(tokens)>512 and int(count)>=2 for tokens,count in chunks), "No multi-batch native prefill observed"
+        print("PASS : prompt long traité en plusieurs lots natifs",flush=True)
         assert req("/api/new",{"kind":"Texte"})[0]==200
         print("PASS : WebUI HTTP authentifié, calculatrice, mémoire et inférence GGUF locale",flush=True)
         capture("14-webui-parametres")

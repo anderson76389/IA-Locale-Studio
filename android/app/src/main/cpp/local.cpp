@@ -92,12 +92,15 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","adaptive policy; threads=%d batch=%u poll=%u snapshot_ms=%d",cp.n_threads,cp.n_batch,params.poll,(int)snapshot_ms);
     // Decode the entire prompt in bounded batches; positions are tracked
     // by llama_decode's single-sequence helper. No context truncation.
+    size_t prefill_chunks=0;
     for(size_t offset=0;offset<tokens.size();offset+=cp.n_batch){
       if(stopped)throw std::runtime_error("Generation annulee");
       const auto count=std::min((size_t)cp.n_batch,tokens.size()-offset);
       if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data()+offset,(int32_t)count))!=0)
         throw std::runtime_error(stopped?"Generation annulee":"Echec du calcul initial");
+      ++prefill_chunks;
     }
+    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","prefill finished; prompt_tokens=%zu chunks=%zu",tokens.size(),prefill_chunks);
     std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
     if(!sampler) throw std::runtime_error("Echantillonneur non disponible");
     if(grammar){
