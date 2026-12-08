@@ -4,12 +4,16 @@ from playwright.sync_api import expect, sync_playwright
 import os
 class Engine(http.server.BaseHTTPRequestHandler):
     submitted=[]
+    resident=True
+    memory_releases=[]
     def log_message(self,*args): pass
     def send(self,data):
         self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(data).encode())
     def do_GET(self):
         if self.path=='/api/tags':self.send({'models':[{'name':'local:1','size':4000000000,'details':{'format':'gguf'}}]})
         elif self.path=='/system_stats':self.send({'system':{},'devices':[]})
+        elif self.path=='/api/ps':self.send({'models':[{'name':'local:1','size':4000000000,'size_vram':3000000000}] if Engine.resident else []})
+        elif self.path=='/queue':self.send({'queue_running':[],'queue_pending':[]})
         elif self.path=='/object_info/CheckpointLoaderSimple':
             self.send({'CheckpointLoaderSimple':{'input':{'required':{'ckpt_name':[['fixture.safetensors','unsafe.ckpt','ace_step_v1_3.5b.safetensors']]}}}})
         elif self.path.startswith('/object_info/'):
@@ -34,6 +38,12 @@ class Engine(http.server.BaseHTTPRequestHandler):
             self.send_response(200);self.end_headers();self.wfile.write(b'{"message":{"content":"Bonjour test"},"done":true,"eval_count":2,"eval_duration":1000000000}\n')
         elif self.path=='/prompt':
             Engine.submitted.append(data['prompt']);self.send({'prompt_id':'test'})
+        elif self.path=='/api/generate' and data.get('prompt')=='' and data.get('keep_alive')==0:
+            assert data['model']=='local:1' and data['stream'] is False
+            Engine.resident=False;Engine.memory_releases.append('ollama');self.send({'done':True,'done_reason':'unload'})
+        elif self.path=='/free':
+            assert data=={'unload_models':True,'free_memory':True}
+            Engine.memory_releases.append('comfy');self.send_response(200);self.end_headers()
         else:self.send_error(404)
 def wait_url(url):
     for _ in range(100):
@@ -308,6 +318,21 @@ def run():
                 page.set_viewport_size({'width':1200,'height':900})
                 print('PASS icônes SVG locales de tous les réglages et adaptation 320–1440 px')
                 page.on('dialog',lambda d:d.accept())
+                page.get_by_text('Mémoire des moteurs',exact=True).click()
+                expect(page.locator('#resource-unload')).to_be_disabled()
+                assert Engine.memory_releases==[]
+                page.locator('#resource-refresh').click()
+                expect(page.locator('#resource-inventory')).to_contain_text('local:1')
+                expect(page.locator('#resource-inventory')).to_contain_text('VRAM 2.79 Gio')
+                expect(page.locator('#resource-model')).to_have_value('local:1')
+                page.locator('#resource-unload').click()
+                expect(page.locator('#resource-feedback')).to_contain_text('Modèle absent de la liste',timeout=15000)
+                expect(page.locator('#resource-inventory')).to_contain_text('aucun modèle local chargé',timeout=15000)
+                expect(page.locator('#resource-unload')).to_be_disabled()
+                page.locator('#resource-comfy-free').click()
+                expect(page.locator('#resource-feedback')).to_contain_text('ComfyUI a accepté',timeout=15000)
+                assert Engine.memory_releases==['ollama','comfy']
+                print('PASS mémoire des moteurs : inventaire VRAM, déchargement Ollama, libération ComfyUI sans suppression')
                 for theme,color in [('light','rgb(248, 247, 251)'),('oled','rgb(0, 0, 0)'),('dark','rgb(18, 20, 23)')]:
                     page.locator('#theme-select').select_option(theme)
                     expect(page.locator('html')).to_have_attribute('data-theme',theme)
