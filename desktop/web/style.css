@@ -248,3 +248,5 @@
 }
 
 #media-preview{margin:12px 0;min-width:0}#media-preview[hidden]{display:none}#media-preview img,#media-preview video{display:block;width:auto;max-width:100%;max-height:440px;margin:auto;border-radius:12px;object-fit:contain}#media-preview audio{width:100%;max-width:100%}#video-preset-controls select,#music-preset-controls select{max-width:100%}#video-preset-controls .line label{flex:1;min-width:0}#music-lyrics{min-height:84px}
+
+#resource-model{display:block;width:100%;margin:8px 0}#resource-inventory{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}#resource-feedback{overflow-wrap:anywhere}

@@ -618,6 +618,7 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path,"/api/update/"){s.updateAPI(w,r);return}
     if strings.HasPrefix(r.URL.Path,"/api/comfy/"){s.comfyAPI(w,r);return}
+    if r.URL.Path=="/api/resources"||r.URL.Path=="/api/resources/release"{s.resourcesAPI(w,r);return}
     if r.URL.Path=="/api/assistant"||strings.HasPrefix(r.URL.Path,"/api/assistant/"){s.assistantAPI(w,r);return}
     switch r.Method + " " + r.URL.Path {
 	case "GET /api/history", "POST /api/history/delete":
