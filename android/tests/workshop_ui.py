@@ -447,9 +447,20 @@ enter_prompt("Brouillon mobile")
 # A background process kill retains the task, like Android reclaiming memory.
 adb("shell", "input", "keyevent", "3")
 time.sleep(2)
-adb("shell", "am", "kill", PACKAGE)
-pid = subprocess.run(["adb", "shell", "pidof", PACKAGE], capture_output=True, text=True)
-assert pid.returncode == 1 and not pid.stdout.strip(), pid
+# am kill is asynchronous and only kills background processes that are
+# eligible for reclamation. Wait for the process to actually disappear.
+# Preserve the task and the process-death assertion; never replace with
+# force-stop (which has different task semantics).
+deadline=time.monotonic()+25
+while time.monotonic()<deadline:
+    adb("shell", "am", "kill", PACKAGE)
+    pid=subprocess.run(["adb", "shell", "pidof", PACKAGE],capture_output=True,text=True,timeout=10)
+    if pid.returncode==1 and not pid.stdout.strip():
+        break
+    assert pid.returncode==0 and pid.stdout.strip(),pid
+    time.sleep(1)
+else:
+    raise AssertionError("Android did not reclaim the background process: "+pid.stdout+"\n"+adb("shell","dumpsys","activity","processes")[-6000:])
 adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{PACKAGE}/.MainActivity")
 restored=wait_visible("Brouillon mobile","Print 42 in Python")
