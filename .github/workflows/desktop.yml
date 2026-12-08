@@ -50,6 +50,10 @@ jobs:
         with:
           go-version: '1.25.x'
           cache: false
+      - name: Préparer le test zstd Linux
+        if: runner.os == 'Linux'
+        run: |
+          command -v zstd || (sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd)
       - name: Tests et analyse Go
         working-directory: desktop
         run: |
@@ -201,7 +205,7 @@ jobs:
           ## Mises à jour
           Dans Claude, ouvrir Paramètres > Mises à jour. La recherche automatique est désactivable ; le téléchargement et l’installation restent volontaires. Internet est nécessaire pour vérifier les releases, les modèles et les créations restent locaux. Sur Android, installer par-dessus uniquement si le certificat correspond : ne jamais désinstaller pour contourner un refus. Les anciennes signatures debug ne sont pas pérennes.
           
-          PC : installation volontaire des moteurs Ollama et ComfyUI depuis Claude sous Windows x64 compatible ; installation manuelle sous Linux. Aucun modèle préinstallé. Android : modèle GGUF local à importer. Version expérimentale testée en CI, sans certification de fluidité sur appareil physique.
+          PC : installation volontaire des moteurs Ollama et ComfyUI depuis Claude sous Windows x64 compatible ; Ollama sous Linux x64 avec zstd, ComfyUI sous Linux à préparer manuellement. Aucun modèle préinstallé. Android : modèle GGUF local à importer. Version expérimentale testée en CI, sans certification de fluidité sur appareil physique.
           Android certificate (${mode}): ${cert}
           NOTES
             if [[ "$mode" == debug ]]; then
