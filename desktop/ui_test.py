@@ -6,6 +6,8 @@ class Engine(http.server.BaseHTTPRequestHandler):
     submitted=[]
     resident=True
     memory_releases=[]
+    continuation_event=threading.Event()
+    continuation_calls=0
     def log_message(self,*args): pass
     def send(self,data):
         self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(data).encode())
@@ -35,7 +37,20 @@ class Engine(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         data=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))))
         if self.path=='/api/chat':
-            self.send_response(200);self.end_headers();self.wfile.write(b'{"message":{"content":"Bonjour test"},"done":true,"eval_count":2,"eval_duration":1000000000}\n')
+            messages=data.get('messages',[])
+            last=messages[-1].get('content','') if messages else ''
+            self.send_response(200);self.end_headers()
+            if last=='Test reprise interrompue':
+                Engine.continuation_calls+=1
+                self.wfile.write(b'{"message":{"content":"Debut"},"done":false}\n');self.wfile.flush()
+                Engine.continuation_event.wait(timeout=20)
+            elif last.startswith('Continue la réponse précédente'):
+                assert messages[-2]['content']=='Debut' and messages[-2]['role']=='assistant'
+                assert messages[-3]['content']=='Test reprise interrompue'
+                Engine.continuation_calls+=1;Engine.continuation_event.set()
+                self.wfile.write(b'{"message":{"content":" et suite."},"done":true}\n')
+            else:
+                self.wfile.write(b'{"message":{"content":"Bonjour test"},"done":true,"eval_count":2,"eval_duration":1000000000}\n')
         elif self.path=='/prompt':
             Engine.submitted.append(data['prompt']);self.send({'prompt_id':'test'})
         elif self.path=='/api/generate' and data.get('prompt')=='' and data.get('keep_alive')==0:
@@ -229,6 +244,24 @@ def run():
                 page.set_viewport_size({'width':1200,'height':900});page.locator('button[data-kind=texte]').click();page.locator('#prompt').fill('Test');page.locator('#generate').click();expect(page.locator('#state')).to_have_text('Terminé', timeout=10000);assert 'Bonjour test' in page.locator('#result').inner_text();print('PASS chat simulé dans l’interface')
                 with page.expect_download() as d:page.locator('#files button').first.click()
                 assert d.value.suggested_filename=='reponse.txt';assert pathlib.Path(d.value.path()).read_text()=='Bonjour test';print('PASS téléchargement natif sans blob mémoire')
+                page.locator('#clear').click()
+                page.locator('#prompt').fill('Test reprise interrompue')
+                page.locator('#generate').click()
+                expect(page.locator('#result')).to_contain_text('Debut',timeout=15000)
+                page.locator('#stop').click()
+                expect(page.locator('#continue-response')).to_be_visible(timeout=15000)
+                # The consent is explicit and the same original model/prompt
+                # is used, not whatever is now in the editor.
+                page.once('dialog',lambda dialog:dialog.accept())
+                page.locator('#continue-response').click()
+                expect(page.locator('#state')).to_have_text('Terminé',timeout=15000)
+                expect(page.locator('#result')).to_have_text('Debut et suite.')
+                expect(page.locator('#continue-response')).to_be_hidden()
+                assert Engine.continuation_calls==2
+                with page.expect_download() as resumed:page.locator('#files button').first.click()
+                assert pathlib.Path(resumed.value.path()).read_text()=='Debut et suite.'
+                print('PASS continuation texte interrompu avec contexte conservé')
+
                 page.locator('button[data-kind=code]').click()
                 page.locator('#prompt').fill('Écris une fonction de test')
                 page.locator('#generate').click()

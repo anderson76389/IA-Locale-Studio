@@ -100,6 +100,10 @@ func (s *Studio) historyAPI(w http.ResponseWriter, r *http.Request) {
 		reject(w, 409, "Attendez la fin de l’opération")
 		return
 	}
+	if s.continuation!=nil&&s.continuation.Request.Thread==q.Thread{
+		s.continuation=nil
+		s.job=Job{}
+	}
 	for _, row := range rows {
 		if row.Thread == q.Thread {
 			if e = os.RemoveAll(s.outputDir(row.ID)); e != nil {

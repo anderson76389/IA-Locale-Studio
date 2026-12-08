@@ -48,6 +48,7 @@ type Job struct {
 	Progress string    `json:"progress,omitempty"`
 	Rate     float64   `json:"rate,omitempty"`
 	PromptID string    `json:"prompt_id,omitempty"`
+	Continuable bool `json:"continuable,omitempty"`
 }
 type Request struct {
 	Thread   string          `json:"thread"`
@@ -71,6 +72,7 @@ type Studio struct {
 	mu                         sync.Mutex
 	job                        Job
 	cancel                     context.CancelFunc
+	continuation               *chatContinuation
 	c                          *http.Client
 	obsMu                      sync.Mutex
 	obs                        Report
@@ -135,11 +137,17 @@ func (s *Studio) active() bool        { return s.job.State == "running" || s.job
 func (s *Studio) start(kind string, task func(context.Context, string) error) (Job, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.startLocked(kind,task)
+}
+// startLocked requires s.mu. Starting any new task discards the previous
+// in-memory continuation, so a stale request cannot revive an old chat.
+func (s *Studio) startLocked(kind string, task func(context.Context, string) error) (Job, error) {
 	if s.active() {
 		return Job{}, errors.New("Une opération est déjà en cours")
 	}
 	j := Job{ID: id(), Kind: kind, State: "running", Started: time.Now(), Files: []string{}}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+	s.continuation = nil
 	s.job = j
 	s.cancel = cancel
 	go func() {
@@ -178,6 +186,15 @@ func (s *Studio) localModels(ctx context.Context) ([]modelInfo, error) {
 	return m, nil
 }
 func (s *Studio) chat(ctx context.Context, job string, q Request) error {
+	return s.chatWithPrefix(ctx,job,q,"")
+}
+func (s *Studio) chatWithPrefix(ctx context.Context, job string, q Request,prefix string) error {
+	var b strings.Builder
+	b.WriteString(prefix)
+	done:=false
+	defer func(){
+		if ctx.Err()!=nil&&!done{ s.rememberContinuation(job,q,b.String()) }
+	}()
 	ms, e := s.localModels(ctx)
 	if e != nil {
 		return fmt.Errorf("Ollama : %w", e)
@@ -223,6 +240,9 @@ func (s *Studio) chat(ctx context.Context, job string, q Request) error {
 		wire[len(wire)-1]["images"] = q.Images
 		messages[len(messages)-1].ImageJob = job
 	}
+	if prefix!=""{
+		wire=append(wire,map[string]any{"role":"assistant","content":prefix},map[string]any{"role":"user","content":continuationInstruction})
+	}
 	data, _ := json.Marshal(map[string]any{"model": q.Model, "messages": wire, "stream": true, "keep_alive": 0, "options": map[string]int{"num_ctx": q.Context, "num_predict": q.Tokens}})
 	req, e := http.NewRequestWithContext(ctx, "POST", s.ollama+"/api/chat", bytes.NewReader(data))
 	if e != nil {
@@ -240,8 +260,6 @@ func (s *Studio) chat(ctx context.Context, job string, q Request) error {
 	}
 	scan := bufio.NewScanner(res.Body)
 	scan.Buffer(make([]byte, 64<<10), 2<<20)
-	var b strings.Builder
-	done := false
 	rate := float64(0)
 	for scan.Scan() {
 		var x struct {
@@ -619,6 +637,7 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path,"/api/update/"){s.updateAPI(w,r);return}
     if strings.HasPrefix(r.URL.Path,"/api/comfy/"){s.comfyAPI(w,r);return}
     if r.URL.Path=="/api/resources"||r.URL.Path=="/api/resources/release"{s.resourcesAPI(w,r);return}
+    if r.URL.Path=="/api/generate/continue"||r.URL.Path=="/api/generate/discard"{s.continuationAPI(w,r);return}
     if r.URL.Path=="/api/assistant"||strings.HasPrefix(r.URL.Path,"/api/assistant/"){s.assistantAPI(w,r);return}
     switch r.Method + " " + r.URL.Path {
 	case "GET /api/history", "POST /api/history/delete":
