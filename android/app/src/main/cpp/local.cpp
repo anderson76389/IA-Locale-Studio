@@ -10,6 +10,7 @@
 #include <utility>
 #include <android/log.h>
 #include "llama.h"
+#include "ggml-cpu.h"
 static std::atomic<bool> stopped{false};
 static std::once_flag initialized;
 static std::mutex execution;
@@ -30,7 +31,7 @@ extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_releaseNa
 static void fail(JNIEnv *env, const char *msg) { env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),msg); }
 extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_resetStop(JNIEnv*,jclass){stopped=false;}
 extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_stopNative(JNIEnv*,jclass){stopped=true;}
-extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_generateNative(JNIEnv *env,jclass,jstring path,jbyteArray input,jint max_tokens,jint threads,jstring grammar,jstring cache_key,jboolean keep_model,jobject listener) {
+extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_generateNative(JNIEnv *env,jclass,jstring path,jbyteArray input,jint max_tokens,jint threads,jint batch_size,jint poll,jint snapshot_ms,jstring grammar,jstring cache_key,jboolean keep_model,jobject listener) {
   std::lock_guard<std::mutex> lock(execution);
   try {
     if(stopped) throw std::runtime_error("Generation annulee");
@@ -70,11 +71,33 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     if(n>=0 || n< -1800) throw std::runtime_error("Prompt vide ou trop long (contexte 2048)");
     std::vector<llama_token> tokens(-n);
     if(llama_tokenize(vocab,prompt.data(),prompt.size(),tokens.data(),tokens.size(),true,true)!=-n) throw std::runtime_error("Tokenisation impossible");
-    auto cp=llama_context_default_params(); cp.n_ctx=2048; cp.n_batch=2048; cp.n_ubatch=256; cp.n_threads=std::clamp((int)threads,1,8); cp.n_threads_batch=cp.n_threads;
+    auto cp=llama_context_default_params();
+    cp.n_ctx=2048;
+    cp.n_batch=std::clamp((int)batch_size,128,1024);
+    cp.n_ubatch=std::min((uint32_t)128,cp.n_batch);
+    cp.n_threads=std::clamp((int)threads,1,4);cp.n_threads_batch=cp.n_threads;
+    // The pool persists for this inference only. Normal priority inherits
+    // the Android worker's lower scheduling priority; no core pinning.
+    auto params=ggml_threadpool_params_default(cp.n_threads);
+    params.poll=(uint32_t)std::clamp((int)poll,0,10);
+    params.prio=GGML_SCHED_PRIO_NORMAL;
+    std::unique_ptr<ggml_threadpool,decltype(&ggml_threadpool_free)> pool(ggml_threadpool_new(&params),ggml_threadpool_free);
+    if(!pool)throw std::runtime_error("Pool CPU indisponible");
+    // Declare the context AFTER its borrowed pool: on any error or
+    // cancellation the context is destroyed first.
     std::unique_ptr<llama_context,decltype(&llama_free)> ctx(llama_init_from_model(model.get(),cp),llama_free);
     if(!ctx) throw std::runtime_error("Contexte non disponible");
+    llama_attach_threadpool(ctx.get(),pool.get(),nullptr);
     llama_set_abort_callback(ctx.get(),[](void*)->bool{return stopped.load();},nullptr);
-    if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data(),tokens.size()))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec du calcul initial");
+    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","adaptive policy; threads=%d batch=%u poll=%u snapshot_ms=%d",cp.n_threads,cp.n_batch,params.poll,(int)snapshot_ms);
+    // Decode the entire prompt in bounded batches; positions are tracked
+    // by llama_decode's single-sequence helper. No context truncation.
+    for(size_t offset=0;offset<tokens.size();offset+=cp.n_batch){
+      if(stopped)throw std::runtime_error("Generation annulee");
+      const auto count=std::min((size_t)cp.n_batch,tokens.size()-offset);
+      if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data()+offset,(int32_t)count))!=0)
+        throw std::runtime_error(stopped?"Generation annulee":"Echec du calcul initial");
+    }
     std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
     if(!sampler) throw std::runtime_error("Echantillonneur non disponible");
     if(grammar){
@@ -107,10 +130,10 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       char small[256]; int len=llama_token_to_piece(vocab,token,small,sizeof(small),0,false);
       if(len>=0) out.append(small,len);
       else {std::vector<char> buf(-len); len=llama_token_to_piece(vocab,token,buf.data(),buf.size(),0,false); if(len<0) throw std::runtime_error("Token invalide"); out.append(buf.data(),len);}
-      // Send a first snapshot immediately and subsequent changes at most
-      // every 120 ms. The Java mailbox signals only genuinely new text.
+      // Send the first snapshot immediately. Coalesce subsequent changes
+      // according to the policy to reduce allocations and UI layout passes.
       auto now=std::chrono::steady_clock::now();
-      if(on_snapshot && out.size()>sent_bytes && (!sent || now-last>=std::chrono::milliseconds(120))){
+      if(on_snapshot && out.size()>sent_bytes && (!sent || now-last>=std::chrono::milliseconds(std::clamp((int)snapshot_ms,120,350)))){
         jbyteArray snapshot=env->NewByteArray((jsize)out.size());
         if(!snapshot)return nullptr;
         env->SetByteArrayRegion(snapshot,0,(jsize)out.size(),reinterpret_cast<const jbyte*>(out.data()));
@@ -134,7 +157,9 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     // KV state is never kept between requests. Destroy context and sampler
     // before retaining the model; failed/cancelled requests retain nothing.
     sampler.reset();
+    llama_detach_threadpool(ctx.get());
     ctx.reset();
+    pool.reset();
     if(keep_model && !key.empty()){
       cached_model=std::move(model);cached_key=key;
       __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","model cached");

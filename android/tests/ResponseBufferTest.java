@@ -36,7 +36,7 @@ public final class ResponseBufferTest {
         equal(1,ResponseBuffer.workerThreads(1,false,0));
         equal(1,ResponseBuffer.workerThreads(2,false,0));
         equal(3,ResponseBuffer.workerThreads(4,false,0));
-        equal(4,ResponseBuffer.workerThreads(8,false,0));
+        equal(3,ResponseBuffer.workerThreads(8,false,0));
         equal(2,ResponseBuffer.workerThreads(8,true,0));
         equal(2,ResponseBuffer.workerThreads(8,false,2));
         equal(1,ResponseBuffer.workerThreads(8,false,3));

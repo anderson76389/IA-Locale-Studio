@@ -35,10 +35,7 @@ final class ResponseBuffer {
     String take(){return latest.getAndSet(null);}
 
     static int workerThreads(int processors,boolean powerSave,int thermalStatus){
-        int threads=Math.max(1,Math.min(4,processors-1));
-        if(thermalStatus>=3)return 1;
-        if(powerSave||thermalStatus>=2)return Math.min(threads,2);
-        return threads;
+        return InferencePolicy.choose(InferencePolicy.AUTO,processors,powerSave,thermalStatus).threads;
     }
 
     static boolean shouldCache(long fileBytes, long availableBytes, boolean lowRam, boolean lowMemory) {
