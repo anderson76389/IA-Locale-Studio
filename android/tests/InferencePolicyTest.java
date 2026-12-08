@@ -7,9 +7,9 @@ public final class InferencePolicyTest {
         InferencePolicy auto=InferencePolicy.choose("auto",8,false,0);
         InferencePolicy eco=InferencePolicy.choose("eco",8,false,0);
         InferencePolicy fast=InferencePolicy.choose("fast",8,false,0);
-        require(auto.threads==3&&auto.batch==512&&auto.poll==0&&auto.snapshotMs==180&&auto.cacheMs==15000,"auto");
-        require(eco.threads==2&&eco.batch==256&&eco.poll==0&&eco.cacheMs==0,"eco");
-        require(fast.threads==4&&fast.batch==1024&&fast.poll==10&&fast.cacheMs==30000,"fast");
+        require(auto.threads==3&&auto.batch==256&&auto.poll==0&&auto.snapshotMs==180&&auto.cacheMs==15000,"auto");
+        require(eco.threads==2&&eco.batch==128&&eco.poll==0&&eco.cacheMs==0,"eco");
+        require(fast.threads==4&&fast.batch==256&&fast.poll==10&&fast.cacheMs==30000,"fast");
         for(String mode:new String[]{"auto","eco","fast","unknown",null}){
             InferencePolicy hot=InferencePolicy.choose(mode,8,false,3);
             require(hot.threads==1&&hot.batch==128&&hot.poll==0&&hot.cacheMs==0&&hot.snapshotMs==350,"thermal override");

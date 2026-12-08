@@ -28,10 +28,10 @@ final class InferencePolicy {
         int spare=Math.max(1,processors-1);
         if(thermal>=3)return new InferencePolicy(1,128,0,350,0);
         if(powerSave||thermal>=2||ECO.equals(mode))
-            return new InferencePolicy(Math.min(2,spare),256,0,250,0);
+            return new InferencePolicy(Math.min(2,spare),128,0,250,0);
         if(FAST.equals(mode))
-            return new InferencePolicy(Math.min(4,spare),1024,10,120,30000);
-        return new InferencePolicy(Math.min(3,spare),512,0,180,15000);
+            return new InferencePolicy(Math.min(4,spare),256,10,120,30000);
+        return new InferencePolicy(Math.min(3,spare),256,0,180,15000);
     }
     boolean allowCache(long fileBytes,long availableBytes,boolean lowRam,boolean lowMemory,boolean foreground,boolean media){
         // Avoid keeping weights resident while a video/audio/image is encoded

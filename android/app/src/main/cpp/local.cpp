@@ -73,34 +73,33 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     if(llama_tokenize(vocab,prompt.data(),prompt.size(),tokens.data(),tokens.size(),true,true)!=-n) throw std::runtime_error("Tokenisation impossible");
     auto cp=llama_context_default_params();
     cp.n_ctx=2048;
-    cp.n_batch=std::clamp((int)batch_size,128,1024);
-    cp.n_ubatch=std::min((uint32_t)128,cp.n_batch);
+    // Keep a full logical batch, like the last published release. llama.cpp
+    // itself partitions the prompt into physical micro-batches; no separate
+    // decode per chunk (which would also compute unnecessary interim logits).
+    cp.n_batch=2048;
     cp.n_threads=std::clamp((int)threads,1,4);cp.n_threads_batch=cp.n_threads;
-    // The pool persists for this inference only. Normal priority inherits
-    // the Android worker's lower scheduling priority; no core pinning.
+    cp.n_ubatch=cp.n_threads==1?256:(uint32_t)std::clamp((int)batch_size,128,256);
+    // Single-thread inference has no secondary threads to preserve. Keep
+    // the engine's original internal pool path on constrained devices.
     auto params=ggml_threadpool_params_default(cp.n_threads);
     params.poll=(uint32_t)std::clamp((int)poll,0,10);
     params.prio=GGML_SCHED_PRIO_NORMAL;
-    std::unique_ptr<ggml_threadpool,decltype(&ggml_threadpool_free)> pool(ggml_threadpool_new(&params),ggml_threadpool_free);
-    if(!pool)throw std::runtime_error("Pool CPU indisponible");
-    // Declare the context AFTER its borrowed pool: on any error or
-    // cancellation the context is destroyed first.
+    std::unique_ptr<ggml_threadpool,decltype(&ggml_threadpool_free)> pool(nullptr,ggml_threadpool_free);
+    if(cp.n_threads>1){
+      pool.reset(ggml_threadpool_new(&params));
+      if(!pool)throw std::runtime_error("Pool CPU indisponible");
+    }
     std::unique_ptr<llama_context,decltype(&llama_free)> ctx(llama_init_from_model(model.get(),cp),llama_free);
     if(!ctx) throw std::runtime_error("Contexte non disponible");
-    llama_attach_threadpool(ctx.get(),pool.get(),nullptr);
+    if(pool)llama_attach_threadpool(ctx.get(),pool.get(),nullptr);
     llama_set_abort_callback(ctx.get(),[](void*)->bool{return stopped.load();},nullptr);
-    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","adaptive policy; threads=%d batch=%u poll=%u snapshot_ms=%d",cp.n_threads,cp.n_batch,params.poll,(int)snapshot_ms);
-    // Decode the entire prompt in bounded batches; positions are tracked
-    // by llama_decode's single-sequence helper. No context truncation.
-    size_t prefill_chunks=0;
-    for(size_t offset=0;offset<tokens.size();offset+=cp.n_batch){
-      if(stopped)throw std::runtime_error("Generation annulee");
-      const auto count=std::min((size_t)cp.n_batch,tokens.size()-offset);
-      if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data()+offset,(int32_t)count))!=0)
-        throw std::runtime_error(stopped?"Generation annulee":"Echec du calcul initial");
-      ++prefill_chunks;
-    }
-    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","prefill finished; prompt_tokens=%zu chunks=%zu",tokens.size(),prefill_chunks);
+    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","adaptive policy; threads=%d batch=%u ubatch=%u pool=%s poll=%u snapshot_ms=%d",cp.n_threads,cp.n_batch,cp.n_ubatch,pool?"external":"internal",pool?params.poll:0,(int)snapshot_ms);
+    const auto prefill_start=std::chrono::steady_clock::now();
+    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","prefill started; prompt_tokens=%zu",tokens.size());
+    if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data(),tokens.size()))!=0)
+      throw std::runtime_error(stopped?"Generation annulee":"Echec du calcul initial");
+    const auto prefill_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-prefill_start).count();
+    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","prefill finished; prompt_tokens=%zu elapsed_ms=%lld",tokens.size(),(long long)prefill_ms);
     std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
     if(!sampler) throw std::runtime_error("Echantillonneur non disponible");
     if(grammar){
@@ -160,7 +159,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     // KV state is never kept between requests. Destroy context and sampler
     // before retaining the model; failed/cancelled requests retain nothing.
     sampler.reset();
-    llama_detach_threadpool(ctx.get());
+    if(pool)llama_detach_threadpool(ctx.get());
     ctx.reset();
     pool.reset();
     if(keep_model && !key.empty()){
