@@ -29,6 +29,9 @@ const maxComfyExtract int64=32<<30
 type comfyInstallPlan struct{
  Version string `json:"version"`
  GPU string `json:"gpu"`
+ Platform string `json:"platform,omitempty"`
+ Commit string `json:"commit,omitempty"`
+ Index string `json:"index,omitempty"`
  Asset engineAsset `json:"asset"`
  Total int64 `json:"total_bytes"`
  Fingerprint string `json:"fingerprint"`
@@ -83,7 +86,7 @@ func comfyInstallGet(ctx context.Context,c *http.Client,raw string)(*http.Respon
  return res,nil
 }
 func selectComfyPlan(r engineRelease,gpu string)(comfyInstallPlan,error){
- p:=comfyInstallPlan{Version:r.Tag,GPU:gpu}
+ p:=comfyInstallPlan{Version:r.Tag,GPU:gpu,Platform:"windows"}
  name,_:=comfyPackage(gpu)
  _,ok:=parseVersion(r.Tag)
  if name==""||!ok||!strings.HasPrefix(r.Tag,"v")||r.Draft||r.Preview{return p,errors.New("Paquet stable ComfyUI AMD, NVIDIA ou Intel requis")}
@@ -120,10 +123,15 @@ func windowsSystemTar()string{
  return exe
 }
 func(s *Studio) canInstallComfy()bool{
+ if runtime.GOOS=="linux"{_,e:=s.linuxComfyTarget();return e==nil}
  if runtime.GOOS!="windows"||runtime.GOARCH!="amd64"||!defaultComfy(s.comfy)||windowsSystemTar()==""||len(findComfyAt(s.root,runtime.GOOS))!=0{return false}
  return true
 }
 func(s *Studio) comfyInstallTarget(gpu string)(string,error){
+ if runtime.GOOS=="linux"{
+  if linuxComfyIndex(gpu)==""{return "",errors.New("GPU incompatible")}
+  return s.linuxComfyTarget()
+ }
  _,folder:=comfyPackage(gpu)
  if folder==""||!s.canInstallComfy(){return "",errors.New("Installation portable Windows x64 indisponible ou moteur déjà présent")}
  dest:=filepath.Join(s.root,"engines",folder)
@@ -267,12 +275,19 @@ func(s *Studio) comfyInstallAPI(w http.ResponseWriter,r *http.Request){
  switch r.URL.Path{
  case "/api/comfy/install/plan":
   if q.Fingerprint!=""{reject(w,400,"Plan invalide");return}
+  if runtime.GOOS=="linux"{
+   p,e:=linuxComfyPlan(q.GPU);if e!=nil{reject(w,400,e.Error());return}
+   writeJSON(w,200,p);return
+  }
   c:=comfyInstallHTTP();defer c.CloseIdleConnections()
   p,e:=fetchComfyPlan(r.Context(),c,q.GPU)
   if e!=nil{reject(w,502,e.Error());return};writeJSON(w,200,p)
  case "/api/comfy/install":
   if !digestPattern.MatchString(q.Fingerprint){reject(w,400,"Confirmez d'abord le plan");return}
-  j,e:=s.start("comfy-install",func(ctx context.Context,_ string)error{return s.installComfyPortable(ctx,q)})
+  j,e:=s.start("comfy-install",func(ctx context.Context,_ string)error{
+   if runtime.GOOS=="linux"{return s.installComfyLinux(ctx,q)}
+   return s.installComfyPortable(ctx,q)
+  })
   if e!=nil{reject(w,409,e.Error());return};writeJSON(w,202,j)
  default:reject(w,404,"Route inconnue")
  }

@@ -172,13 +172,16 @@ def run():
                 # ComfyUI engine installation without weights. Network and
                 # multi-GB archives are simulated only in the browser fixture.
                 comfy_page=browser.new_page(viewport={'width':390,'height':844})
-                comfy_state={'accepted':False,'plans':0,'installs':0,'cancelled':0,'job':{}}
+                comfy_state={'accepted':False,'plans':0,'installs':0,'cancelled':0,'job':{},'platform':'windows','dialogs':[]}
                 comfy_page.route('**/api/update/check',lambda route:route.fulfill(json={'current':'0.2.40','latest':'0.2.40','available':False,'size':7400000}))
                 comfy_page.route('**/api/status',lambda route:route.fulfill(json={'models':[],'ollama_error':'fixture absent','comfy_error':'fixture absent','root':tmp,'comfy_setup':{'can_start':False,'can_install':True,'installs':[]}}))
                 def comfy_plan(route):
                     comfy_state['plans']+=1
                     assert route.request.post_data_json=={'gpu':'amd'}
-                    route.fulfill(json={'version':'v0.47.0','total_bytes':1725322377,'fingerprint':'b'*64})
+                    if comfy_state['platform']=='linux':
+                        route.fulfill(json={'version':'v0.47.0','platform':'linux','commit':'4ff9e8438fef74e5953a852e9ce22b738f0c837a','index':'https://download.pytorch.org/whl/rocm7.2','total_bytes':0,'fingerprint':'b'*64})
+                    else:
+                        route.fulfill(json={'version':'v0.47.0','platform':'windows','total_bytes':1725322377,'fingerprint':'b'*64})
                 def comfy_install(route):
                     comfy_state['installs']+=1
                     assert route.request.post_data_json=={'gpu':'amd','fingerprint':'b'*64}
@@ -192,7 +195,11 @@ def run():
                 comfy_page.route('**/api/comfy/install',comfy_install)
                 comfy_page.route('**/api/job',lambda route:route.fulfill(json=comfy_state['job']))
                 comfy_page.route('**/api/stop',comfy_cancel)
-                comfy_page.on('dialog',lambda dialog:dialog.accept() if comfy_state['accepted'] else dialog.dismiss())
+                def comfy_dialog(dialog):
+                    comfy_state['dialogs'].append(dialog.message)
+                    if comfy_state['accepted']:dialog.accept()
+                    else:dialog.dismiss()
+                comfy_page.on('dialog',comfy_dialog)
                 comfy_page.goto(url)
                 comfy_page.locator('button[data-kind=image]').click()
                 expect(comfy_page.locator('#comfy-install')).to_be_visible(timeout=15000)
@@ -201,13 +208,21 @@ def run():
                 comfy_page.locator('#comfy-install').click()
                 expect(comfy_page.locator('#comfy-feedback')).to_contain_text('Installation annulée')
                 assert comfy_state['plans']==1 and comfy_state['installs']==0
+                assert '1.73 Go' in comfy_state['dialogs'][-1]
+                comfy_state['platform']='linux'
+                comfy_page.locator('#comfy-install').click()
+                expect(comfy_page.locator('#comfy-feedback')).to_contain_text('Installation annulée')
+                assert comfy_state['plans']==2 and comfy_state['installs']==0
+                assert 'Taille totale non déterminable' in comfy_state['dialogs'][-1]
+                assert 'rocm7.2' in comfy_state['dialogs'][-1]
+                assert '0.00 Go' not in comfy_state['dialogs'][-1]
                 comfy_state['accepted']=True
                 comfy_page.locator('#comfy-install').click()
                 expect(comfy_page.locator('#comfy-feedback')).to_contain_text('25 %',timeout=15000)
                 expect(comfy_page.locator('#comfy-install-cancel')).to_be_visible()
                 comfy_page.locator('#comfy-install-cancel').click()
                 expect(comfy_page.locator('#comfy-install-cancel')).to_be_hidden(timeout=12000)
-                assert comfy_state['plans']==2 and comfy_state['installs']==1 and comfy_state['cancelled']==1
+                assert comfy_state['plans']==3 and comfy_state['installs']==1 and comfy_state['cancelled']==1
                 comfy_page.close()
                 print('PASS ComfyUI : choix AMD, installation volontaire du moteur, progression et annulation simulées')
 
