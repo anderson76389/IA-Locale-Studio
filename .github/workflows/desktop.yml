@@ -1,16 +1,6 @@
 name: Desktop - Windows et Linux
 on:
   pull_request:
-    paths:
-      - 'android/**'
-      - 'README.md'
-      - 'docs/**'
-      - 'branding/**'
-      - 'tests/check_branding.py'
-      - '.gitattributes'
-      - 'desktop/**'
-      - '.github/workflows/desktop.yml'
-      - '.github/workflows/android.yml'
   push:
     branches: [main]
     paths:
@@ -43,10 +33,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Contrôler les secrets et la sécurité du dépôt
+        run: python tests/check_repository_security.py
       - name: Vérifier le verrouillage du logo
         run: python tests/check_branding.py
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.25.x'
           cache: false
@@ -99,6 +93,7 @@ jobs:
         run: |
           export XDG_DATA_HOME="$RUNNER_TEMP/studio-launcher"
           ./dist/IA-Locale-Studio-Linux --install-launcher
+          test "$(./dist/IA-Locale-Studio-Linux --version)" = "0.2.${GITHUB_RUN_NUMBER}"
           cmp desktop/web/studio-icon.svg "$XDG_DATA_HOME/icons/hicolor/scalable/apps/fr.ialocale.studio.svg"
           grep -Fx 'Name=Claude' "$XDG_DATA_HOME/applications/fr.ialocale.studio.desktop"
       - name: Test HTTP de l’exécutable
@@ -125,7 +120,7 @@ jobs:
           NO_PROXY: 127.0.0.1,localhost
           PYTHONUTF8: "1"
         run: python desktop/ui_test.py "dist/${{ matrix.binary }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: IA-Locale-Studio-${{ matrix.platform }}
           path: dist/${{ matrix.binary }}
@@ -133,7 +128,11 @@ jobs:
           retention-days: 14
   android:
     uses: ./.github/workflows/android.yml
-    secrets: inherit
+    secrets:
+      IA_ANDROID_KEYSTORE_B64: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.IA_ANDROID_KEYSTORE_B64 || '' }}
+      IA_ANDROID_KEYSTORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.IA_ANDROID_KEYSTORE_PASSWORD || '' }}
+      IA_ANDROID_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.IA_ANDROID_KEY_ALIAS || '' }}
+      IA_ANDROID_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.IA_ANDROID_KEY_PASSWORD || '' }}
     permissions:
       contents: read
   release:
@@ -143,8 +142,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
       - name: Vérifier et réunir les trois exécutables
@@ -156,8 +154,10 @@ jobs:
           (cd artifacts/IA-Locale-Studio-Android-preview && sha256sum -c SHA256SUMS.txt)
           cp artifacts/IA-Locale-Studio-Android-preview/IA-Locale-Studio.apk release/
           test "$(cat artifacts/IA-Locale-Studio-Android-preview/ANDROID-VERSION)" = "0.2.${GITHUB_RUN_NUMBER}"
-          chmod +x artifacts/IA-Locale-Studio-Linux-x64/IA-Locale-Studio-Linux
-          test "$(artifacts/IA-Locale-Studio-Linux-x64/IA-Locale-Studio-Linux --version)" = "0.2.${GITHUB_RUN_NUMBER}"
+          # The Linux executable's version is checked in its read-only build job.
+          test -s release/IA-Locale-Studio.exe
+          test -s release/IA-Locale-Studio-Linux
+          test -s release/IA-Locale-Studio.apk
           cd release
           sha256sum IA-Locale-Studio.exe IA-Locale-Studio-Linux IA-Locale-Studio.apk > SHA256SUMS.txt
       - name: Publier les trois versions ensemble
@@ -175,11 +175,13 @@ jobs:
           fi
           mode="$(cat artifacts/IA-Locale-Studio-Android-preview/ANDROID-SIGNATURE-MODE)"
           cert="$(cat artifacts/IA-Locale-Studio-Android-preview/ANDROID-CERTIFICATE-SHA256)"
-          [[ "$mode" == production || "$mode" == debug ]]
-          [[ "$cert" =~ ^[0-9a-fA-F]{64}$ ]]
+          # Lock the established public signing certificate independently
+          # of editable previous release notes. Never publish a debug APK.
+          [[ "$mode" == production ]]
+          [[ "$cert" == '4736ddc8df4586cd8010c69d44384e6a469d11990271a26bd3a46c6d5f2dc19b' ]]
           # Once the first production key has been used, never silently
           # publish a differently signed APK, even if a secret is removed.
-          previous_body="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .body 2>/dev/null || true)"
+          previous_body="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .body)"
           previous_cert="$(printf '%s\n' "$previous_body" | sed -n 's/^Android certificate (production): //p')"
           if [[ -n "$previous_cert" && ( "$mode" != production || "$cert" != "$previous_cert" ) ]]; then
             echo "::error::Certificat Android de publication différent. Mise à jour bloquée pour protéger les données."
@@ -208,11 +210,13 @@ jobs:
           PC : installation volontaire des moteurs Ollama et ComfyUI depuis Claude sous Windows x64 compatible ; Ollama sous Linux x64 avec zstd, ComfyUI sous Linux x64 avec Git et Python/venv compatibles. Aucun modèle préinstallé. Android : modèle GGUF local à importer. Version expérimentale testée en CI, sans certification de fluidité sur appareil physique.
           Android certificate (${mode}): ${cert}
           NOTES
-            if [[ "$mode" == debug ]]; then
-              printf '\n> **Android : signature de test.** Configurez la clé de publication permanente avant de compter sur les mises à jour successives.\n' >> /tmp/claude-notes.md
-            fi
             gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Claude $tag — Windows · Linux · Android" --notes-file /tmp/claude-notes.md
           fi
+          # A draft left by a failed run may be reused only for this exact commit.
+          target="$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)"
+          [[ "$target" == "$GITHUB_SHA" ]]
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          [[ "$current" == "$GITHUB_SHA" ]] || { echo "Publication dépassée."; exit 0; }
           gh release upload "$tag" release/IA-Locale-Studio.exe release/IA-Locale-Studio-Linux release/IA-Locale-Studio.apk release/SHA256SUMS.txt --clobber
           gh release view "$tag" --json assets --jq '.assets[].name' | sort > /tmp/published-assets
           printf '%s\n' IA-Locale-Studio.exe IA-Locale-Studio-Linux IA-Locale-Studio.apk SHA256SUMS.txt | sort | diff - /tmp/published-assets
