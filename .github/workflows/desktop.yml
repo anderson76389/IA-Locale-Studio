@@ -163,6 +163,7 @@ jobs:
       - name: Publier les trois versions ensemble
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
