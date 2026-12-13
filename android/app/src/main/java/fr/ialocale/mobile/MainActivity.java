@@ -92,6 +92,8 @@ public final class MainActivity extends Activity {
     private final java.util.Map<String,String> webThreads=new java.util.HashMap<>();
     private TextView state, modelLabel, output, connection;
     private EditText prompt;
+    private final java.util.concurrent.atomic.AtomicBoolean pauseModel = new java.util.concurrent.atomic.AtomicBoolean();
+    private Button pauseTransfer;
     private Button run, stop, pick, download, textTab, codeTab;
     private File model;
     private Conversations conversations;
@@ -213,7 +215,7 @@ public final class MainActivity extends Activity {
         row(actions,"check","Utiliser ce modèle","Le sélectionner pour le prochain calcul",()->{
             dialog.dismiss();
             if(!file.equals(model))releaseModelSoon();
-            model=file;getPreferences(0).edit().putString("model",file.getName()).apply();
+            model=file;getPreferences(0).edit().putString("model",file.getName()).putString(workshopModelKey(),file.getName()).apply();
             refresh();state.setText("Modèle sélectionné.");
         });
         row(actions,"trash","Supprimer définitivement","Retirer le fichier du stockage local",()->{
@@ -229,6 +231,9 @@ public final class MainActivity extends Activity {
                             if(isDestroyed())return;
                             if(removed){
                                 if(file.equals(model)){model=null;getPreferences(0).edit().remove("model").apply();}
+                                for(String key:new String[]{"model","model-code","model-text"}){
+                                    if(file.getName().equals(getPreferences(0).getString(key,"")))getPreferences(0).edit().remove(key).apply();
+                                }
                                 getPreferences(0).edit().remove("name-"+file.getName()).apply();
                             }
                             finishJob(removed?"Modèle supprimé.":"Suppression impossible.");
@@ -573,7 +578,8 @@ public final class MainActivity extends Activity {
                     MobileChrome.configure(item,selected?MobileChrome.SELECTED:Color.TRANSPARENT,MobileChrome.TEXT,24);
                     item.setTag(selected);
                 }
-                item.setText(row[1]);
+                boolean pinned=getPreferences(0).getBoolean("pin-"+row[0],false);
+                item.setText(pinned?"★  "+row[1]:row[1]);
                 item.setSingleLine();
                 item.setMinHeight(dp(48));
                 item.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -586,7 +592,17 @@ public final class MainActivity extends Activity {
                     closeHistoryNow();
                 });
                 item.setOnLongClickListener(v->{
-                    new android.app.AlertDialog.Builder(MainActivity.this).setMessage("Supprimer cette discussion ?")
+                    new android.app.AlertDialog.Builder(MainActivity.this).setTitle(row[1])
+                        .setMessage("Supprimer définitivement cette discussion ou modifier son épinglage ?")
+                        .setNeutralButton(pinned?"Désépingler":"Épingler",(d,i)->{
+                            if(drawer!=opened)return;
+                            getPreferences(0).edit().putBoolean("pin-"+row[0],!pinned).apply();
+                            filtered.remove(row);
+                            filtered.add(0,row);
+                            filtered.sort((a,b)->Boolean.compare(getPreferences(0).getBoolean("pin-"+b[0],false),
+                                getPreferences(0).getBoolean("pin-"+a[0],false)));
+                            notifyDataSetChanged();
+                        })
                         .setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(d,i)->{
                             final boolean removeMedia=media();
                             if(drawer!=opened)return;
@@ -603,6 +619,7 @@ public final class MainActivity extends Activity {
                                 final String failure=error;
                                 ui.post(()->{
                                     if(isDestroyed())return;
+                                    if(failure==null)getPreferences(0).edit().remove("pin-"+row[0]).apply();
                                     if(failure==null&&row[0].equals(thread))newConversation();
                                     finishJob(failure==null?"Discussion supprimée.":"Suppression impossible · "+failure);
                                     history();
@@ -629,6 +646,8 @@ public final class MainActivity extends Activity {
                 final String error=failure;
                 ui.post(()->{
                     if(isDestroyed()||drawer!=opened||query!=queryRevision[0])return;
+                    matching.sort((a,b)->Boolean.compare(getPreferences(0).getBoolean("pin-"+b[0],false),
+                        getPreferences(0).getBoolean("pin-"+a[0],false)));
                     filtered.clear();filtered.addAll(matching);
                     noResults.setText(error!=null?"Historique indisponible":term.isEmpty()?"Aucune discussion dans cet atelier":"Aucun résultat");
                     adapter.notifyDataSetChanged();
@@ -875,8 +894,15 @@ public final class MainActivity extends Activity {
             public void afterTextChanged(android.text.Editable e){}
         });
         actions.addView(run, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        stop = button("Arrêter", v -> {cancelled.set(true);if(nativeReady)stopNative();state.setText("Arrêt demandé…");});
+        stop = button("Arrêter", v -> {pauseModel.set(false);cancelled.set(true);if(nativeReady)stopNative();state.setText("Arrêt demandé…");});
         actions.addView(stop);
+        pauseTransfer=button("Pause",v->{
+            pauseModel.set(true);
+            pauseTransfer.setEnabled(false);
+            state.setText("Mise en pause…");
+        });
+        pauseTransfer.setVisibility(View.GONE);
+        composer.addView(pauseTransfer);
         composer.addView(actions);
         composer.addView(connection,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1,-2);
@@ -901,6 +927,7 @@ public final class MainActivity extends Activity {
                 if(savedState.containsKey("workshop-draft-"+name))inactiveDrafts.put(name,savedState.getString("workshop-draft-"+name,""));
             }
         }
+        restoreWorkshopModel();
         select(workshop);
         if (savedState != null) {
             thread = savedState.getString("thread");
@@ -966,10 +993,16 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmModel(ModelCatalog entry) {
-        new android.app.AlertDialog.Builder(this).setTitle(entry.name)
-                    .setMessage("GGUF · " + (entry.bytes >> 20) + " Mio. Le modèle sera enregistré sur cet appareil.")
-                    .setPositiveButton("Télécharger", (d, which) -> installModel(entry))
-                    .setNegativeButton("Annuler", null).show();
+        long saved=entry.partial(getFilesDir()).length();
+        android.app.AlertDialog.Builder choice=new android.app.AlertDialog.Builder(this).setTitle(entry.name)
+                .setMessage("GGUF · " + (entry.bytes >> 20) + " Mio. " +
+                    (saved>0?(saved>>20)+" Mio déjà reçus. Reprise si le serveur le permet.":"Le modèle sera enregistré sur cet appareil."))
+                .setPositiveButton(saved>0?"Reprendre":"Télécharger", (d, which) -> installModel(entry))
+                .setNegativeButton("Annuler",null);
+        if(saved>0)choice.setNeutralButton("Effacer la partie reçue",(d,i)->{
+            if(!busy&&!entry.partial(getFilesDir()).delete())state.setText("Suppression impossible.");
+        });
+        choice.show();
     }
 
     private void searchCatalog() {
@@ -1029,11 +1062,14 @@ public final class MainActivity extends Activity {
         busy = true;
         cancelled.set(false);
         refresh();
+        pauseModel.set(false);
+        pauseTransfer.setEnabled(true);
+        pauseTransfer.setVisibility(View.VISIBLE);
         state.setText("Connexion à Hugging Face…");
         worker.submit(() -> {
             try {
                 long[] lastProgress={-1000L};
-                File file=entry.install(getFilesDir(),cancelled::get,percent->{
+                File file=entry.install(getFilesDir(),cancelled::get,pauseModel::get,percent->{
                     long now=android.os.SystemClock.elapsedRealtime();
                     if(percent<100&&now-lastProgress[0]<250)return;
                     lastProgress[0]=now;
@@ -1044,13 +1080,18 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     releaseModelSoon();
+                    pauseTransfer.setVisibility(View.GONE);
                     model = file;
-                    getPreferences(0).edit().putString("model", file.getName())
+                    getPreferences(0).edit().putString("model", file.getName()).putString(workshopModelKey(),file.getName())
                         .putString("name-" + file.getName(), entry.name).apply();
                     finishJob("Modèle installé et sélectionné.");
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> finishJob(cancelled.get() ? "Téléchargement annulé." : "Téléchargement · " + e.getMessage()));
+                runOnUiThread(() -> {
+                    if(isDestroyed())return;
+                    pauseTransfer.setVisibility(View.GONE);
+                    finishJob(pauseModel.get()?"En pause · sélectionnez à nouveau ce modèle pour reprendre.":cancelled.get()?"Téléchargement annulé.":"Téléchargement · "+e.getMessage());
+                });
             }
         });
     }
@@ -2030,17 +2071,35 @@ public final class MainActivity extends Activity {
         }else chatScroll.setTranslationX(0f);
     }
     private void select(String selected){select(selected,-1f);}
+    private String workshopModelKey(){
+        return "Code".equals(workshop)?"model-code":"model-text";
+    }
+    private void restoreWorkshopModel(){
+        if(media())return;
+        String name=getPreferences(0).getString(workshopModelKey(),"");
+        if(name.isEmpty())return;
+        File saved=new File(getFilesDir(),"models/"+new File(name).getName());
+        if(saved.isFile()&&!saved.equals(model)){
+            releaseModelSoon();
+            model=saved;
+        }
+    }
     private void select(String selected,float entryDistance) {
         if(SwipeNavigation.index(selected)<0)return;
         boolean changed=!workshop.equals(selected);
         int direction=Integer.compare(SwipeNavigation.index(selected),SwipeNavigation.index(workshop));
         if(changed){
             if(busy||loadingConversation)return;
+            if(!media()&&model!=null)getPreferences(0).edit().putString(workshopModelKey(),model.getName()).apply();
             inactiveThreads.put(workshop,thread);
             inactiveDrafts.put(workshop,prompt.getText().toString());
             newConversation();
         }
         workshop=selected;code=selected.equals("Code");
+        if(changed){
+            restoreWorkshopModel();
+            modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");
+        }
         if(changed){
             thread=inactiveThreads.remove(selected);
             String draft=inactiveDrafts.remove(selected);
@@ -2153,7 +2212,7 @@ public final class MainActivity extends Activity {
             }
             return;
         }
-        if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;releaseModelSoon();model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
+        if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;releaseModelSoon();model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString(workshopModelKey(),dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
     private void runPersonalCommand(String q){
         final String kind=workshop,next=thread==null?java.util.UUID.randomUUID().toString():thread;
         busy=true;cancelled.set(false);refresh();state.setText("Outil local…");
@@ -2262,6 +2321,7 @@ public final class MainActivity extends Activity {
     }
     private void finishJob(String s){if(isDestroyed())return;busy=false;state.setText(s);refresh();}
     @Override protected void onDestroy(){
+        if(pauseTransfer!=null&&pauseTransfer.getVisibility()==View.VISIBLE&&!cancelled.get())pauseModel.set(true);
         cancelled.set(true);
         foreground=false;unregisterUpdateNetwork();
         if(drawer!=null)closeHistoryNow();

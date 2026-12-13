@@ -1,12 +1,13 @@
 package fr.ialocale.mobile;
 
 import java.io.File;
-import java.io.FilterInputStream;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.security.DigestInputStream;
+import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.function.BooleanSupplier;
@@ -51,53 +52,95 @@ final class ModelCatalog {
         return name + " · " + (bytes >> 20) + " Mio";
     }
 
-    File install(File files, BooleanSupplier cancelled, IntConsumer progress) throws IOException {
-        if (files.getUsableSpace() < bytes + 16 * 1048576L) throw new IOException("Stockage insuffisant");
-        URL url = new URL("https://huggingface.co/" + repository + "/resolve/" + revision + "/" + filename);
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-        connection.setConnectTimeout(15000);
-        connection.setReadTimeout(30000);
-        try {
-            if (connection.getResponseCode() != 200) throw new IOException("HTTP " + connection.getResponseCode());
-            try (InputStream input = connection.getInputStream()) {
-                return installVerified(input, new File(files, "models"), cancelled, progress);
-            }
-        } finally {
-            connection.disconnect();
-        }
+    File partial(File files) {
+        if (!checksum.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Empreinte invalide");
+        return new File(files, "models/" + checksum + ".part");
     }
 
-    File installVerified(InputStream input, File directory, BooleanSupplier cancelled, IntConsumer progress) throws IOException {
-        MessageDigest digest;
+    File install(File files, BooleanSupplier cancelled, BooleanSupplier paused, IntConsumer progress) throws IOException {
+        URL url = new URL("https://huggingface.co/" + repository + "/resolve/" + revision + "/" + filename);
+        return transfer(files, (HttpURLConnection) url.openConnection(), cancelled, paused, progress);
+    }
+
+    File transfer(File files, HttpURLConnection connection, BooleanSupplier cancelled,
+                  BooleanSupplier paused, IntConsumer progress) throws IOException {
+        File part = partial(files);
+        File directory = part.getParentFile();
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Dossier inaccessible");
+        long count = part.length();
         try {
-            digest = MessageDigest.getInstance("SHA-256");
+            if (count > bytes || bytes < 24) {
+                Files.deleteIfExists(part.toPath());
+                throw new IOException("Taille du modèle incorrecte");
+            }
+            if (count < bytes) {
+                if (files.getUsableSpace() - 16777216L < bytes - count) throw new IOException("Stockage insuffisant");
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setRequestProperty("Accept-Encoding", "identity");
+                if (count > 0) connection.setRequestProperty("Range", "bytes=" + count + "-");
+                int code = connection.getResponseCode();
+                if (code == 200) {
+                    if (files.getUsableSpace() - 16777216L < bytes) throw new IOException("Stockage insuffisant");
+                    count = 0;
+                } else if (code != 206 || !("bytes " + count + "-" + (bytes - 1) + "/" + bytes)
+                        .equals(connection.getHeaderField("Content-Range"))) {
+                    throw new IOException("Réponse de reprise incorrecte · HTTP " + code);
+                }
+                byte[] buffer = new byte[131072];
+                try (InputStream input = connection.getInputStream();
+                     FileOutputStream out = new FileOutputStream(part, count > 0)) {
+                    int previous = -1;
+                    while (count < bytes) {
+                        if (cancelled.getAsBoolean() || paused.getAsBoolean()) throw new IOException("Interrompu");
+                        int n = input.read(buffer);
+                        if (n < 0) throw new IOException("Transfert incomplet");
+                        if (n > bytes - count) throw new IOException("Taille incorrecte");
+                        out.write(buffer,0,n);
+                        count += n;
+                        int percent = (int)(99.0 * count / bytes);
+                        if (percent != previous) progress.accept(previous = percent);
+                    }
+                    out.getFD().sync();
+                }
+            }
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream input = new FileInputStream(part)) {
+                byte[] buffer = new byte[131072];
+                int n;
+                while ((n = input.read(buffer)) != -1) {
+                    if (cancelled.getAsBoolean() || paused.getAsBoolean()) throw new IOException("Interrompu");
+                    digest.update(buffer,0,n);
+                }
+            }
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : digest.digest()) {
+                hex.append(Character.forDigit((b & 255) >> 4,16));
+                hex.append(Character.forDigit(b & 15,16));
+            }
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(part))) {
+                if (part.length() != bytes || in.readInt() != 0x47475546 || !checksum.contentEquals(hex)) {
+                    Files.deleteIfExists(part.toPath());
+                    throw new IOException("Fichier incomplet ou empreinte incorrecte");
+                }
+            }
+            File[] candidates = directory.listFiles((dir,name)->name.endsWith(".gguf"));
+            if (candidates != null) for (File existing : candidates) {
+                if (existing.length() == bytes && ModelFiles.identical(existing,part,cancelled)) {
+                    Files.delete(part.toPath());
+                    return existing;
+                }
+            }
+            if (cancelled.getAsBoolean() || paused.getAsBoolean()) throw new IOException("Interrompu");
+            File dest = new File(directory,"modele-" + java.util.UUID.randomUUID() + ".gguf");
+            Files.move(part.toPath(),dest.toPath());
+            progress.accept(100);
+            return dest;
         } catch (NoSuchAlgorithmException e) {
             throw new IOException(e);
+        } finally {
+            connection.disconnect();
+            if (cancelled.getAsBoolean() && !paused.getAsBoolean()) part.delete();
         }
-        InputStream verified = new FilterInputStream(new DigestInputStream(input, digest)) {
-            long count;
-            int previous = -1;
-            @Override public int read(byte[] buffer, int offset, int length) throws IOException {
-                int read = super.read(buffer, offset, length);
-                if (read < 0) {
-                    StringBuilder hex = new StringBuilder(64);
-                    for (byte b : digest.digest()) {
-                        hex.append(Character.forDigit((b & 255) >> 4, 16));
-                        hex.append(Character.forDigit(b & 15, 16));
-                    }
-                    if (count != bytes || !checksum.contentEquals(hex)) throw new IOException("Fichier incomplet ou empreinte incorrecte");
-                } else {
-                    count += read;
-                    if (count > bytes) throw new IOException("Taille du modèle incorrecte");
-                    int percent = (int)(count * 100 / bytes);
-                    if (percent != previous) {
-                        previous = percent;
-                        progress.accept(percent);
-                    }
-                }
-                return read;
-            }
-        };
-        return ModelFiles.copy(verified, directory, cancelled);
     }
 }

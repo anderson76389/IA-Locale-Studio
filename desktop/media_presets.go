@@ -38,6 +38,7 @@ type mediaPresetRequest struct{
  CLIP string `json:"clip"`
  VAE string `json:"vae"`
  Size int `json:"size"`
+ FPS int `json:"fps"`
  Seconds int `json:"seconds"`
  Lyrics string `json:"lyrics"`
 }
@@ -109,9 +110,9 @@ func validMediaPreset(kind string,q mediaPresetRequest)bool{
  switch kind{
  case "video":
   return presetName(q.Model,wanModel)&&presetName(q.CLIP,wanCLIP)&&presetName(q.VAE,wanVAE)&&
-   (q.Size==480||q.Size==832)&&(q.Seconds==2||q.Seconds==3||q.Seconds==5)&&q.Lyrics==""
+   (q.FPS==0||q.FPS==12||q.FPS==16||q.FPS==24)&&(q.Size==480||q.Size==832)&&(q.Seconds==2||q.Seconds==3||q.Seconds==5)&&q.Lyrics==""
  case "musique":
-  return presetName(q.Model,aceModel)&&q.CLIP==""&&q.VAE==""&&q.Size==0&&
+  return presetName(q.Model,aceModel)&&q.CLIP==""&&q.VAE==""&&q.Size==0&&q.FPS==0&&
    (q.Seconds==10||q.Seconds==20||q.Seconds==30||q.Seconds==60)&&len(q.Lyrics)<=4000&&strings.TrimSpace(q.Lyrics)!="{{PROMPT}}"
  }
  return false
@@ -122,6 +123,8 @@ func buildMediaPreset(kind string,q mediaPresetRequest,nodes map[string]presetNo
  if !validMediaPreset(kind,q){return nil,errors.New("Modèles ou paramètres du preset incompatibles")}
  n,l:=presetGraphNode,presetLink
  if kind=="video"{
+  fps:=q.FPS
+  if fps==0{fps=16}
   width,height:=832,480
   if q.Size==480{width,height=480,480}
   save:=map[string]any{"video":l("10",0),"filename_prefix":"Claude/video","format":"mp4"}
@@ -149,10 +152,10 @@ func buildMediaPreset(kind string,q mediaPresetRequest,nodes map[string]presetNo
    "4":n("ModelSamplingSD3",map[string]any{"model":l("1",0),"shift":8.0}),
    "5":n("CLIPTextEncode",map[string]any{"clip":l("2",0),"text":"{{PROMPT}}"}),
    "6":n("CLIPTextEncode",map[string]any{"clip":l("2",0),"text":"blurry, distorted, low quality, static, subtitles, watermark"}),
-   "7":n("EmptyHunyuanLatentVideo",map[string]any{"width":width,"height":height,"length":q.Seconds*16+1,"batch_size":1}),
+   "7":n("EmptyHunyuanLatentVideo",map[string]any{"width":width,"height":height,"length":q.Seconds*fps+1,"batch_size":1}),
    "8":n("KSampler",map[string]any{"model":l("4",0),"positive":l("5",0),"negative":l("6",0),"latent_image":l("7",0),"seed":seed,"steps":30,"cfg":6.0,"sampler_name":"uni_pc","scheduler":"simple","denoise":1.0}),
    "9":n("VAEDecode",map[string]any{"samples":l("8",0),"vae":l("3",0)}),
-   "10":n("CreateVideo",map[string]any{"images":l("9",0),"fps":16.0}),
+   "10":n("CreateVideo",map[string]any{"images":l("9",0),"fps":float64(fps)}),
    "11":n("SaveVideo",save),
   },nil
  }

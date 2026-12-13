@@ -51,6 +51,7 @@ type Job struct {
 	Continuable bool `json:"continuable,omitempty"`
 }
 type Request struct {
+	Residency int            `json:"residency"`
 	Thread   string          `json:"thread"`
 	Images   []string        `json:"images"`
 	Kind     string          `json:"kind"`
@@ -75,6 +76,7 @@ type Studio struct {
 	continuation               *chatContinuation
 	c                          *http.Client
 	obsMu                      sync.Mutex
+	cpuTotal, cpuIdle          uint64
 	obs                        Report
 	obsAt                      time.Time
     assistantMu                sync.Mutex
@@ -243,7 +245,11 @@ func (s *Studio) chatWithPrefix(ctx context.Context, job string, q Request,prefi
 	if prefix!=""{
 		wire=append(wire,map[string]any{"role":"assistant","content":prefix},map[string]any{"role":"user","content":continuationInstruction})
 	}
-	data, _ := json.Marshal(map[string]any{"model": q.Model, "messages": wire, "stream": true, "keep_alive": 0, "options": map[string]int{"num_ctx": q.Context, "num_predict": q.Tokens}})
+	var keepAlive any = 0
+	if q.Residency == 60 || q.Residency == 300 {
+		keepAlive = (time.Duration(q.Residency) * time.Second).String()
+	}
+	data, _ := json.Marshal(map[string]any{"model": q.Model, "messages": wire, "stream": true, "keep_alive": keepAlive, "options": map[string]int{"num_ctx": q.Context, "num_predict": q.Tokens}})
 	req, e := http.NewRequestWithContext(ctx, "POST", s.ollama+"/api/chat", bytes.NewReader(data))
 	if e != nil {
 		return e
@@ -558,6 +564,9 @@ func (s *Studio) observer() Report {
 	}
 	r := Report{Date: time.Now().Format(time.RFC3339), OS: runtime.GOOS, Arch: runtime.GOARCH}
 	gpu(&r)
+	total, idle := cpuTicks()
+	r.Hardware.CPU = cpuPercent(total, idle, s.cpuTotal, s.cpuIdle)
+	s.cpuTotal, s.cpuIdle = total, idle
 	s.obs = r
 	s.obsAt = time.Now()
 	return r

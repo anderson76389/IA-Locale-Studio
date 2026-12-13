@@ -11,6 +11,7 @@ import (
 const gib int64 = 1 << 30
 
 type gpuInfo struct {
+ Load *int `json:"load,omitempty"`
  Name string `json:"name"`
  Vendor string `json:"vendor"`
  DedicatedBytes int64 `json:"dedicated_bytes,omitempty"`
@@ -19,6 +20,7 @@ type gpuInfo struct {
 }
 
 type hardwareProfile struct {
+ CPU *int `json:"cpu,omitempty"`
  GPUs []gpuInfo `json:"gpus"`
  RAMTotal int64 `json:"ram_total,omitempty"`
  RAMAvailable int64 `json:"ram_available,omitempty"`
@@ -70,6 +72,7 @@ func hardwareFromReport(r Report) hardwareProfile {
     n:=positiveInt(row[1]); if n>1<<20 {n=0}
     g:=gpuInfo{Name:strings.TrimSpace(row[0]),Vendor:"NVIDIA",DedicatedBytes:n<<20,Source:"nvidia-smi"}
     if u,e:=strconv.ParseInt(strings.TrimSpace(row[2]),10,64);e==nil&&u>=0&&n>0&&u<=n {v:=u<<20;g.UsedBytes=&v}
+    if len(row)>3 {g.Load=percent(row[3])}
     add(g)
    }
   case c.Name=="Adaptateurs vidéo":
@@ -85,11 +88,12 @@ func hardwareFromReport(r Report) hardwareProfile {
     add(gpuInfo{Name:d.Name,Vendor:gpuVendor(d.Name),DedicatedBytes:n,Source:"registre pilote Windows"})
    }
   case strings.HasPrefix(c.Name,"AMD sysfs ("):
-   var id string; var total int64; var used *int64
+   var id string; var total int64; var used *int64; var load *int
    for _, kv:=range strings.Split(c.Detail,"; ") {
     pair:=strings.SplitN(kv,"=",2);if len(pair)!=2 {continue}
     switch pair[0] {
     case "device": id=pair[1]
+    case "gpu_busy_percent":load=percent(pair[1])
     case "mem_info_vram_total":total=positiveInt(pair[1])
     case "mem_info_vram_used":
      if v,e:=strconv.ParseInt(pair[1],10,64);e==nil&&v>=0 {used=&v}
@@ -97,7 +101,7 @@ func hardwareFromReport(r Report) hardwareProfile {
    }
    if total>1024*gib {total=0}
    if used!=nil&&(total==0||*used>total) {used=nil}
-   add(gpuInfo{Name:"AMD "+id,Vendor:"AMD",DedicatedBytes:total,UsedBytes:used,Source:"sysfs"})
+   add(gpuInfo{Name:"AMD "+id,Vendor:"AMD",DedicatedBytes:total,UsedBytes:used,Load:load,Source:"sysfs"})
   case c.Name=="RAM système (KiB)":
    var m struct{TotalVisibleMemorySize,FreePhysicalMemory int64}
    if json.Unmarshal([]byte(c.Detail),&m)==nil {
