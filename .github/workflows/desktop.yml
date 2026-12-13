@@ -2,6 +2,7 @@ name: Desktop - Windows et Linux
 on:
   pull_request:
     paths:
+      - 'VERSION'
       - 'android/**'
       - 'README.md'
       - 'docs/**'
@@ -14,6 +15,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'VERSION'
       - 'branding/**'
       - 'tests/check_branding.py'
       - '.gitattributes'
@@ -44,6 +46,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Lire la version commune
+        shell: bash
+        run: |
+          version="$(tr -d '\r' < VERSION)"
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "STUDIO_VERSION=$version" >> "$GITHUB_ENV"
+          echo "TEST_VERSION=${version%.*}.$((10#${version##*.} + 1))" >> "$GITHUB_ENV"
       - name: Vérifier le verrouillage du logo
         run: python tests/check_branding.py
       - uses: actions/setup-go@v5
@@ -72,14 +81,14 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           mkdir -p ../dist
-          go build -trimpath -ldflags="-s -w -X main.appVersion=0.2.${GITHUB_RUN_NUMBER}" -o "../dist/${{ matrix.binary }}" .
+          go build -trimpath -ldflags="-s -w -X main.appVersion=${STUDIO_VERSION}" -o "../dist/${{ matrix.binary }}" .
       - name: Inscrire le logo et le nom dans le fichier Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           npm install --prefix "$env:RUNNER_TEMP/studio-brand" --ignore-scripts --no-audit --no-fund rcedit@4.0.1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$env:RUNNER_TEMP/studio-brand/node_modules/rcedit/bin/rcedit-x64.exe" dist/IA-Locale-Studio.exe --set-icon desktop/studio.ico --set-version-string ProductName "Claude" --set-version-string FileDescription "Claude" --set-file-version "0.2.${env:GITHUB_RUN_NUMBER}.0" --set-product-version "0.2.${env:GITHUB_RUN_NUMBER}.0"
+          & "$env:RUNNER_TEMP/studio-brand/node_modules/rcedit/bin/rcedit-x64.exe" dist/IA-Locale-Studio.exe --set-icon desktop/studio.ico --set-version-string ProductName "Claude" --set-version-string FileDescription "Claude" --set-file-version "${env:STUDIO_VERSION}.0" --set-product-version "${env:STUDIO_VERSION}.0"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Vérifier le nom et l’icône de l’EXE
         if: runner.os == 'Windows'
@@ -144,6 +153,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Lire la version commune
+        shell: bash
+        run: |
+          version="$(tr -d '\r' < VERSION)"
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "STUDIO_VERSION=$version" >> "$GITHUB_ENV"
+          echo "TEST_VERSION=${version%.*}.$((10#${version##*.} + 1))" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -155,9 +171,9 @@ jobs:
           cp artifacts/IA-Locale-Studio-Linux-x64/IA-Locale-Studio-Linux release/
           (cd artifacts/IA-Locale-Studio-Android-preview && sha256sum -c SHA256SUMS.txt)
           cp artifacts/IA-Locale-Studio-Android-preview/IA-Locale-Studio.apk release/
-          test "$(cat artifacts/IA-Locale-Studio-Android-preview/ANDROID-VERSION)" = "0.2.${GITHUB_RUN_NUMBER}"
+          test "$(cat artifacts/IA-Locale-Studio-Android-preview/ANDROID-VERSION)" = "${STUDIO_VERSION}"
           chmod +x artifacts/IA-Locale-Studio-Linux-x64/IA-Locale-Studio-Linux
-          test "$(artifacts/IA-Locale-Studio-Linux-x64/IA-Locale-Studio-Linux --version)" = "0.2.${GITHUB_RUN_NUMBER}"
+          test "$(artifacts/IA-Locale-Studio-Linux-x64/IA-Locale-Studio-Linux --version)" = "${STUDIO_VERSION}"
           cd release
           sha256sum IA-Locale-Studio.exe IA-Locale-Studio-Linux IA-Locale-Studio.apk > SHA256SUMS.txt
       - name: Publier les trois versions ensemble
@@ -167,7 +183,10 @@ jobs:
         run: |
           set -euo pipefail
           # The same immutable version is embedded in all three binaries.
-          tag="v0.2.${GITHUB_RUN_NUMBER}"
+          tag="v${STUDIO_VERSION}"
+          if git ls-remote --exit-code origin "refs/tags/$tag" > /tmp/previous-tag; then
+            test "$(cut -f1 /tmp/previous-tag)" = "$GITHUB_SHA" || { echo "::error::Augmenter VERSION avant publication"; exit 1; }
+          fi
           current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
           if [[ "$current" != "$GITHUB_SHA" ]]; then
             echo "Compilation dépassée par une version plus récente : pas de publication."
@@ -205,7 +224,7 @@ jobs:
           ## Mises à jour
           Dans Claude, ouvrir Paramètres > Mises à jour. La recherche automatique est désactivable ; le téléchargement et l’installation restent volontaires. Internet est nécessaire pour vérifier les releases, les modèles et les créations restent locaux. Sur Android, installer par-dessus uniquement si le certificat correspond : ne jamais désinstaller pour contourner un refus. Les anciennes signatures debug ne sont pas pérennes.
           
-          PC : installation volontaire des moteurs Ollama et ComfyUI depuis Claude sous Windows x64 compatible ; Ollama sous Linux x64 avec zstd, ComfyUI sous Linux x64 avec Git et Python/venv compatibles. Aucun modèle préinstallé. Android : modèle GGUF local à importer. Version expérimentale testée en CI, sans certification de fluidité sur appareil physique.
+          PC : installation volontaire des moteurs Ollama et ComfyUI depuis Claude sous Windows x64 compatible ; Ollama sous Linux x64 avec zstd, ComfyUI sous Linux x64 avec Git et Python/venv compatibles. Aucun modèle préinstallé. Android : modèle GGUF local à importer. Version testée en CI, sans certification de fluidité sur appareil physique.
           Android certificate (${mode}): ${cert}
           NOTES
             if [[ "$mode" == debug ]]; then

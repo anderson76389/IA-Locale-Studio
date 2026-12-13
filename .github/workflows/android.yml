@@ -22,6 +22,13 @@ jobs:
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
+      - name: Lire la version commune
+        shell: bash
+        run: |
+          version="$(tr -d '\r' < VERSION)"
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "STUDIO_VERSION=$version" >> "$GITHUB_ENV"
+          echo "TEST_VERSION=${version%.*}.$((10#${version##*.} + 1))" >> "$GITHUB_ENV"
       - name: Vérifier la configuration de signature permanente
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
@@ -86,7 +93,7 @@ jobs:
         shell: bash
         run: |
           export IA_VERSION_CODE=$((1000000 + GITHUB_RUN_NUMBER))
-          export IA_VERSION_NAME="0.2.${GITHUB_RUN_NUMBER}"
+          export IA_VERSION_NAME="${STUDIO_VERSION}"
           gradle --no-daemon --max-workers=2 :app:assembleDebug
       - name: Signature de publication permanente
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -118,13 +125,13 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/IA-Locale-Studio.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/IA-Locale-Studio.apk > "$RUNNER_TEMP/studio-badging.txt"
           cat "$RUNNER_TEMP/studio-badging.txt"
-          grep -E "versionCode='$((1000000 + GITHUB_RUN_NUMBER))'.*versionName='0[.]2[.]${GITHUB_RUN_NUMBER}'" "$RUNNER_TEMP/studio-badging.txt"
+          grep -E "versionCode='$((1000000 + GITHUB_RUN_NUMBER))'.*versionName='${STUDIO_VERSION//./[.]}'" "$RUNNER_TEMP/studio-badging.txt"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/IA-Locale-Studio.apk > "$RUNNER_TEMP/claude-certificate.txt"
           grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/claude-certificate.txt"
           if [ ! -f dist/ANDROID-SIGNATURE-MODE ]; then printf "%s\n" debug > dist/ANDROID-SIGNATURE-MODE; fi
           sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/claude-certificate.txt" > dist/ANDROID-CERTIFICATE-SHA256
           grep -Ex '[0-9a-fA-F]{64}' dist/ANDROID-CERTIFICATE-SHA256
-          printf "%s\n" "0.2.${GITHUB_RUN_NUMBER}" > dist/ANDROID-VERSION
+          printf "%s\n" "${STUDIO_VERSION}" > dist/ANDROID-VERSION
           python3 android/tests/check_apk_branding.py "$RUNNER_TEMP/studio-badging.txt" dist/IA-Locale-Studio.apk
           python3 - <<'PY'
           import zipfile
@@ -141,7 +148,7 @@ jobs:
         run: |
           set -euo pipefail
           export IA_VERSION_CODE=$((1000001 + GITHUB_RUN_NUMBER))
-          export IA_VERSION_NAME="0.2.$((GITHUB_RUN_NUMBER + 1))"
+          export IA_VERSION_NAME="${TEST_VERSION}"
           (cd android && gradle --no-daemon --max-workers=2 :app:assembleDebug)
           cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/claude-upgrade.apk"
           # This ephemeral key is only a negative test fixture, never published.
@@ -164,8 +171,8 @@ jobs:
           fi
           [[ "$cert" =~ ^[0-9a-fA-F]{64}$ ]]
           test "$cert" = "$(cat dist/ANDROID-CERTIFICATE-SHA256)"
-          [[ "$tag" =~ ^v0\.2\.[0-9]+$ ]]
-          if (( ${tag##*.} >= GITHUB_RUN_NUMBER )); then
+          [[ "$tag" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          if [[ "$(printf '%s\n' "${tag#v}" "$STUDIO_VERSION" | sort -V | tail -1)" == "${tag#v}" ]]; then
             echo "Version précédente identique ou plus récente ; aucune installation rétrograde."
             exit 0
           fi
@@ -189,7 +196,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "0.2.$((GITHUB_RUN_NUMBER + 1))"; } && { [ ! -f "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" ] || python3 android/tests/production_upgrade.py "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" dist/IA-Locale-Studio.apk; }
+          script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "${TEST_VERSION}"; } && { [ ! -f "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" ] || python3 android/tests/production_upgrade.py "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" dist/IA-Locale-Studio.apk; }
       - name: Conserver les captures réelles de l’interface
         if: always()
         uses: actions/upload-artifact@v4

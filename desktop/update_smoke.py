@@ -55,7 +55,7 @@ def scenario(base,old,new,expected,success):
         # readiness/rollback code executes without a real release server.
         proc=subprocess.run([str(helper),"--apply-update",str(planfile)],capture_output=True,text=True,timeout=90)
         assert (proc.returncode==0)==success,(proc.returncode,proc.stdout,proc.stderr)
-        assert version(target)==(expected if success else "0.2.1")
+        assert version(target)==(expected if success else "0.2.92")
         assert sentinel.read_text(encoding="utf-8")=="conversation locale"
         # The updater only records the PID in the private staging directory
         # for this lifecycle/cleanup check; no unrelated process is stopped.
@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory() as tmp:
     base=Path(tmp).resolve()
     old=base/("old.exe" if WINDOWS else "old")
     new=base/("new.exe" if WINDOWS else "new")
-    build(old,"0.2.1");build(new,"0.2.2")
-    for title,expected,success in [("install","0.2.2",True),("rollback","0.2.3",False)]:
+    build(old,"0.2.92");build(new,"1.0.0")
+    for title,expected,success in [("install","1.0.0",True),("rollback","1.0.1",False)]:
         work=base/title;work.mkdir()
         scenario(work,old,new,expected,success)

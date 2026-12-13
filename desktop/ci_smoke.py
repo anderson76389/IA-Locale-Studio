@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert request("api/update/apply",{"version":"9.9.9"})[0] == 403
         assert request("api/update/apply",{"version":"9.9.9"},token)[0] == 409
         code,version,_=request("api/update/version",token=token)
-        assert code==200 and re.fullmatch(r"0\.2\.\d+",json.loads(version)["version"])
+        assert code==200 and re.fullmatch(r"\d+\.\d+\.\d+",json.loads(version)["version"])
         assert json.loads(request("api/update/staged",token=token)[1])["version"]==""
         print("PASS: local version, authenticated updater, no unprepared installation")
         status, body, _ = request("api/status", token=token)
