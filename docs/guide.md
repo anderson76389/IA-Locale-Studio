@@ -112,3 +112,11 @@ Dans Paramètres → Performances, le mode Automatique (par défaut) réserve ju
 - **Image** propose le carré, le portrait et le paysage. **Vidéo** propose 12, 16 ou 24 images par seconde. Une cadence plus élevée augmente le nombre de trames à calculer. **Musique** permet de choisir un style ou de le décrire librement.
 - **Performances PC** affiche les mesures disponibles toutes les 20 secondes lorsque la fenêtre est visible. Le CPU nécessite deux échantillons. La taille sur disque sert de repère et la consommation réelle dépend aussi du contexte et du moteur. Ollama reçoit une demande de libération immédiate par défaut, avec un délai facultatif de 1 ou 5 minutes.
 - **Téléchargement Android** conserve la partie reçue après une pause. Sélectionnez le même fichier dans Hugging Face puis choisissez Reprendre. Si le serveur ignore la reprise, le transfert recommence. Le studio vérifie la taille, la signature GGUF et l’empreinte SHA-256 du fichier complet. Vous pouvez effacer la partie reçue depuis la même fiche.
+
+## Interface de conversation
+
+Sur PC, ouvrez **Modèles** pour retrouver la bibliothèque ou **Historique** pour reprendre un fil. En mode Texte, Entrée envoie la demande avec un clavier et un pointeur précis. Maj + Entrée ajoute une ligne. Ctrl + Entrée ou Cmd + Entrée fonctionne aussi dans les autres ateliers.
+
+**Modifier** remet la question dans le champ de saisie. **Régénérer** repose la demande dans une nouvelle discussion après confirmation. L’ancienne réponse reste dans l’historique. Sur PC, les anciennes pièces jointes ne sont pas resélectionnées. **Exporter la discussion** télécharge les échanges chargés dans l’onglet au format texte.
+
+Sur Android, les boutons sous les réponses permettent de copier, modifier la question ou relancer une demande. La taille des messages se règle dans **Paramètres → Apparence**. Le navigateur du téléphone conserve un brouillon par atelier dans l’onglet. Les opérations de génération restent locales.
