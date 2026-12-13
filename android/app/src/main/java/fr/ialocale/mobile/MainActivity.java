@@ -186,6 +186,43 @@ public final class MainActivity extends Activity {
         i.putExtra(Intent.EXTRA_TITLE,workshop+"-"+thread+"."+MediaWorkshop.extension(workshop));startActivityForResult(i,43);
     }
     private String display(File f){return getPreferences(0).getString("name-"+f.getName(),f.getName());}
+    private void searchable(LinearLayout list,String hint,LinearLayout... groups){
+        EditText search=new EditText(this);
+        search.setSingleLine();search.setTextSize(15);search.setHint(hint);
+        search.setTextColor(MobileChrome.TEXT);search.setHintTextColor(MobileChrome.MUTED);
+        search.setMinHeight(dp(48));search.setPadding(dp(16),0,dp(16),0);
+        search.setBackground(MobileChrome.round(this,24,MobileChrome.CONTAINER));
+        list.setFocusableInTouchMode(true);list.requestFocus();
+        list.addView(search,0,new LinearLayout.LayoutParams(-1,-2));
+        TextView empty=label("Aucun résultat",15);empty.setVisibility(View.GONE);list.addView(empty);
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence t,int a,int b,int c){}
+            public void afterTextChanged(android.text.Editable t){}
+            public void onTextChanged(CharSequence t,int a,int b,int c){
+                String query=searchKey(t.toString().trim());
+                boolean any=false;
+                for(LinearLayout group:groups){
+                    boolean visible=false;
+                    for(int i=0;i<group.getChildCount();i+=2){
+                        View item=group.getChildAt(i);
+                        boolean match=searchKey(String.valueOf(item.getTag())).contains(query);
+                        item.setVisibility(match?View.VISIBLE:View.GONE);
+                        if(i>0)group.getChildAt(i-1).setVisibility(visible&&match?View.VISIBLE:View.GONE);
+                        visible|=match;
+                    }
+                    int state=visible?View.VISIBLE:View.GONE;
+                    group.setVisibility(state);list.getChildAt(list.indexOfChild(group)-1).setVisibility(state);
+                    any|=visible;
+                }
+                empty.setVisibility(any?View.GONE:View.VISIBLE);
+            }
+        });
+    }
+    private static String searchKey(String value){
+        return java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFD)
+            .replaceAll("\\p{M}+","").toLowerCase(java.util.Locale.ROOT);
+    }
+
     private void models(){
         if(busy)return;
         LinearLayout list=column();android.app.Dialog dialog=page("Modèles installés",false,list,this::showModelSettings);
@@ -196,11 +233,17 @@ public final class MainActivity extends Activity {
             row(empty,"import","Importer un modèle GGUF","Choisir un fichier local",()->{dialog.dismiss();pick.performClick();});
         }else{
             java.util.Arrays.sort(files,java.util.Comparator.comparing(this::display,String.CASE_INSENSITIVE_ORDER));
-            LinearLayout installed=group(list,"Modèles sur cet appareil");
+            android.app.ActivityManager.MemoryInfo memory=new android.app.ActivityManager.MemoryInfo();
+            android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
+            if(manager!=null)manager.getMemoryInfo(memory);
+            LinearLayout installed=group(list,"Modèles sur cet appareil"+(memory.availMem>0?" · "+(memory.availMem/1048576)+" Mio de RAM libres":""));
             for(File f:files){
                 String info=(f.length()/1048576)+" Mio"+(f.equals(model)?" · Sélectionné":"");
+                if(!f.equals(model)&&memory.availMem>0&&f.length()>memory.availMem-memory.threshold)
+                    info+=" · RAM limitée";
                 row(installed,f.equals(model)?"check":"database",display(f),info,()->{dialog.dismiss();showInstalledModel(f);});
             }
+            if(files.length>1)searchable(list,"Rechercher un modèle",installed);
         }
         showFullPage(dialog);
     }
@@ -464,7 +507,10 @@ public final class MainActivity extends Activity {
     private String performanceMode(){return InferencePolicy.normalize(getPreferences(0).getString("performance-mode","auto"));}
     private InferencePolicy inferencePolicy(){
         android.os.PowerManager pm=(android.os.PowerManager)getSystemService(Context.POWER_SERVICE);
-        return InferencePolicy.choose(performanceMode(),Runtime.getRuntime().availableProcessors(),
+        android.app.ActivityManager am=(android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
+        android.app.ActivityManager.MemoryInfo mem=new android.app.ActivityManager.MemoryInfo();
+        if(am!=null)am.getMemoryInfo(mem);
+        return InferencePolicy.choose(mem.lowMemory?InferencePolicy.ECO:performanceMode(),Runtime.getRuntime().availableProcessors(),
             pm!=null&&pm.isPowerSaveMode(),pm!=null&&android.os.Build.VERSION.SDK_INT>=29?pm.getCurrentThermalStatus():0);
     }
     private boolean canCache(File file,boolean creating,InferencePolicy policy){
@@ -971,6 +1017,17 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1,-2);
         composerParams.setMargins(dp(6),dp(4),dp(6),0);
         screen.addView(composer, composerParams);
+        // Recompute on window changes, including folding, split-screen and IME.
+        screen.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int inset=Math.max(dp(6),(r-l-dp(740))/2);
+            if(composerParams.leftMargin!=inset){
+                composerParams.setMargins(inset,dp(4),inset,0);
+                composer.setLayoutParams(composerParams);
+                root.setPadding(inset+dp(6),dp(10),inset+dp(6),dp(10));
+            }
+            int lines=b-t<dp(460)?2:b-t<dp(600)?4:6;
+            if(prompt.getMaxLines()!=lines)prompt.setMaxLines(lines);
+        });
         screen.setFocusableInTouchMode(true);
         screen.requestFocus();
         imagePreview=new ImageView(this);imagePreview.setAdjustViewBounds(true);root.addView(imagePreview);
@@ -1196,7 +1253,9 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(1));line.setMarginStart(dp(64));line.setMarginEnd(dp(12));
             group.addView(separator,line);
         }
-        group.addView(MobileChrome.row(this,glyph,title,description,action),new LinearLayout.LayoutParams(-1,-2));
+        View item=MobileChrome.row(this,glyph,title,description,action);
+        item.setTag(title+" "+description);
+        group.addView(item,new LinearLayout.LayoutParams(-1,-2));
     }
 
     private android.app.Dialog page(String title,boolean bottom,LinearLayout content){
@@ -1239,6 +1298,10 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);
         content.setPadding(0,dp(6),0,dp(12));
+        if(!bottom)scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int edge=Math.max(0,(r-l-dp(700))/2);
+            if(content.getPaddingLeft()!=edge)content.setPadding(edge,dp(6),edge,dp(12));
+        });
         scroll.addView(content);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         dialog.setContentView(shell);
         android.view.Window w=dialog.getWindow();
@@ -1429,6 +1492,7 @@ public final class MainActivity extends Activity {
         row(application,"browser","WebUI","Interface depuis le navigateur",()->{dialog.dismiss();showWebUiSettings();});
         row(application,"update","Mises à jour","Version et vérification automatique",()->{dialog.dismiss();showUpdates();});
         row(application,"shield","Confidentialité et données","Stockage et fonctionnement hors ligne",()->{dialog.dismiss();showPrivacySettings();});
+        searchable(list,"Rechercher un réglage",engines,assistant,application);
         showFullPage(dialog);
     }
 

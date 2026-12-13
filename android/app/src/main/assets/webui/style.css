@@ -38,3 +38,21 @@ nav button{padding:8px 0;font-size:12px}
 #fresh{max-width:108px;padding:6px}
 #conversation{max-height:42dvh}
 }
+
+header{z-index:5}
+#preferences{position:relative}
+#preferences summary{cursor:pointer;padding:12px 8px;font-size:14px}
+#preferences .options{position:absolute;right:0;top:100%;width:min(268px,88vw);background:var(--surface);padding:16px;border:1px solid var(--panel);border-radius:20px;box-shadow:0 12px 48px #0003;display:grid;gap:12px}
+.options label{display:flex;align-items:center;gap:10px;font-size:14px}
+.options select{margin-left:auto}
+.options input{width:18px;height:18px;accent-color:var(--accent)}
+[data-reading=small] :is(pre,.question){font-size:14px}
+[data-reading=large] :is(pre,.question){font-size:19px}
+#model{overflow-wrap:anywhere;min-width:0}
+#prompt{max-height:min(180px,30dvh)}
+@media(min-width:650px) and (max-width:1000px){main{padding-inline:4vw}#conversation{max-height:48dvh}}
+@media(max-height:500px){header{position:static}#welcome{margin:8px 0}#conversation{max-height:34dvh}#prompt{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-still=true]) :is(.options,#greeting,.question:last-of-type){animation:enter .17s ease-out}
+ @keyframes enter{from{opacity:0;transform:translateX(8px)}}
+}

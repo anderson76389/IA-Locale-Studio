@@ -1,6 +1,7 @@
 package main
 
 import "testing"
+import "fmt"
 
 func TestHardwareProfiles(t *testing.T){
  for _,tc:=range []struct{name string;checks []Check;want string}{
@@ -25,4 +26,16 @@ func TestUnknownHardware(t *testing.T){
  if h.Budget!=0||h.Preferred!=""||h.TextModel!="" {t.Fatalf("invented capacity: %+v",h)}
  h=hardwareFromReport(Report{Checks:[]Check{{"AMD sysfs (VRAM octets)","OK","device=0x1234; mem_info_vram_total=17179869184; mem_info_vram_used=0"}}})
  if h.Preferred==""||h.Budget==0||h.GPUs[0].UsedBytes==nil||*h.GPUs[0].UsedBytes!=0 {t.Fatalf("%+v",h)}
+}
+
+func TestBusyHardwareBudget(t *testing.T) {
+ for _, tc := range []struct{used,free,want int64}{
+  {15*gib,16*gib,gib*8/10},{0,4*gib,3*gib},{16*gib,16*gib,0},
+ } {
+  h:=hardwareFromReport(Report{Checks:[]Check{
+   {"AMD sysfs (VRAM octets)","OK",fmt.Sprintf("device=0x1234; mem_info_vram_total=17179869184; mem_info_vram_used=%d",tc.used)},
+   {"RAM système","OK",fmt.Sprintf("MemTotal: 33554432 kB; MemAvailable: %d kB",tc.free>>10)},
+  }})
+  if h.Budget!=tc.want||h.TextModel=="qwen2.5:7b"{t.Fatalf("budget %d: %+v",tc.want,h)}
+ }
 }

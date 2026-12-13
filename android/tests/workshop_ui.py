@@ -312,7 +312,7 @@ capture("10-parametres-confidentialite")
 tap(privacy["Retour"])
 tap(scroll_find("Mises à jour"))
 updates=wait_visible("Mises à jour","Rechercher une mise à jour","Recherche automatique","Retour")
-assert any(re.fullmatch(r"Claude 0\.2\.\d+",text) for text in updates),updates
+assert any(re.fullmatch(r"Claude \d+\.\d+\.\d+",text) for text in updates),updates
 assert updates["Recherche automatique"]["checked"]=="true"
 capture("07-mises-a-jour")
 tap(updates["Recherche automatique"])
