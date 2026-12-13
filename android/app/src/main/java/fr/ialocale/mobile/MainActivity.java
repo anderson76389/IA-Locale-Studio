@@ -104,6 +104,7 @@ public final class MainActivity extends Activity {
     private long oldestMessage=Long.MAX_VALUE,conversationRevision;
     private boolean loadingConversation;
     private TextView brand, conversationTitle, welcomeTitle, welcomeDetail;
+    private Button suggestion;
     private LinearLayout emptyState;
     private FrameLayout activitySurface;
     private SwipeNavigation.Surface chatSurface,drawer;
@@ -264,7 +265,7 @@ public final class MainActivity extends Activity {
 
     private TextView addQuestion(String text){return addQuestion(text,-1);}
     private TextView addQuestion(String text,int index){
-        TextView question=label(text,16);
+        TextView question=label(text,chatSize()-1);
         question.setTextIsSelectable(true);
         question.setPadding(dp(16),dp(10),dp(16),dp(10));
         question.setBackground(MobileChrome.round(this,24,MobileChrome.SELECTED));
@@ -275,14 +276,76 @@ public final class MainActivity extends Activity {
         return question;
     }
 
-    private TextView addAnswer(String text){return addAnswer(text,-1);}
-    private TextView addAnswer(String text,int index){
-        TextView answer=label(text,17);
+    private int chatSize(){
+        return getPreferences(0).getInt("chat-size",17);
+    }
+
+    private void composeAgain(String question,boolean regenerate){
+        if(busy||loadingConversation)return;
+        Runnable apply=()->{
+            if(busy||loadingConversation)return;
+            if(regenerate)newConversation();
+            prompt.setText(question);
+            prompt.setSelection(prompt.length());
+            if(regenerate)start(false);
+            else{
+                prompt.requestFocus();
+                prompt.post(()->((android.view.inputmethod.InputMethodManager)
+                    getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(prompt,0));
+            }
+        };
+        if(!regenerate&&(prompt.length()==0||question.contentEquals(prompt.getText()))){apply.run();return;}
+        new android.app.AlertDialog.Builder(this)
+            .setMessage(regenerate?"Reposer cette demande seule dans une nouvelle discussion ? Le brouillon sera remplacé. L’original restera dans l’historique.":"Remplacer le brouillon actuel ?")
+            .setNegativeButton("Annuler",null)
+            .setPositiveButton(regenerate?"Régénérer":"Modifier",(d,i)->apply.run()).show();
+    }
+
+    // Only decorate completed replies. Streaming stays plain and selectable.
+    private void displayReply(TextView answer,String value){
+        answer.setTag(value);
+        android.text.SpannableStringBuilder out=new android.text.SpannableStringBuilder();
+        boolean codeBlock=false;
+        for(String line:value.split("\n",-1)){
+            if(line.trim().startsWith("```")){codeBlock=!codeBlock;continue;}
+            if(out.length()>0)out.append("\n");
+            int offset=out.length();
+            boolean title=!codeBlock&&line.matches("^#{1,4} .+");
+            out.append(title?line.replaceFirst("^#{1,4} ",""):line);
+            if(codeBlock&&out.length()>offset)
+                out.setSpan(new android.text.style.TypefaceSpan("monospace"),offset,out.length(),33);
+            if(title)out.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),offset,out.length(),33);
+        }
+        answer.setText(out.length()==0?value:out);
+        ((LinearLayout)answer.getParent()).getChildAt(1).setVisibility(View.VISIBLE);
+    }
+
+    private TextView addAnswer(String text,String question,int index){
+        TextView answer=label("",chatSize());
         answer.setTextIsSelectable(true);
-        answer.setLineSpacing(dp(3),1);
+        answer.setLineSpacing(dp(4),1);
         answer.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
         answer.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
-        messages.addView(answer,index);
+        LinearLayout turn=column(),tools=new LinearLayout(this);
+        turn.addView(answer,new LinearLayout.LayoutParams(-1,-2));
+        turn.addView(tools);
+        tools.setVisibility(View.GONE);
+        tools.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        tools.addView(MobileChrome.icon(this,"copy","Copier la réponse",false,v->{
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+            if(clipboard==null||answer.getTag()==null)return;
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Claude",answer.getTag().toString()));
+            if(android.os.Build.VERSION.SDK_INT<33)Toast.makeText(this,"Réponse copiée",Toast.LENGTH_SHORT).show();
+        }),new LinearLayout.LayoutParams(dp(48),dp(48)));
+        Button edit=button("Modifier",v->composeAgain(question,false));
+        MobileChrome.configure(edit,Color.TRANSPARENT,MobileChrome.MUTED,18);
+        edit.setTextSize(13);
+        tools.addView(edit,new LinearLayout.LayoutParams(-2,dp(48)));
+        if(!personal.handles(question))
+            tools.addView(MobileChrome.icon(this,"refresh","Régénérer",false,v->composeAgain(question,true)),
+                    new LinearLayout.LayoutParams(dp(48),dp(48)));
+        messages.addView(turn,index);
+        if(!text.isEmpty())displayReply(answer,text);
         return answer;
     }
 
@@ -313,7 +376,7 @@ public final class MainActivity extends Activity {
                     int index=0;
                     for(Conversations.Turn turn:page.turns){
                         addQuestion(turn.prompt,index++);
-                        if(!mediaThread)addAnswer(turn.answer,index++);
+                        if(!mediaThread)addAnswer(turn.answer,turn.prompt,index++);
                     }
                     android.util.Log.d("ClaudeUI","history page size="+page.turns.size()+" older="+page.hasOlder);
                     if(!page.turns.isEmpty())oldestMessage=page.turns.get(0).id;
@@ -1550,6 +1613,19 @@ public final class MainActivity extends Activity {
                 reopenAppearance=true;dialog.dismiss();recreate();
             });
         }
+        LinearLayout reading=group(list,"Lecture");
+        String[] labels={"Compacte","Normale","Grande"};
+        int[] sizes={15,17,20};
+        row(reading,"text","Taille des messages",labels[chatSize()==15?0:chatSize()==20?2:1],()->{
+            new android.app.AlertDialog.Builder(this).setTitle("Taille des messages")
+                .setItems(labels,(d,i)->{
+                    if(busy||loadingConversation)return;
+                    getPreferences(0).edit().putInt("chat-size",sizes[i]).apply();
+                    dialog.dismiss();
+                    if(thread!=null&&!media())renderMessages();
+                    showAppearanceSettings();
+                }).show();
+        });
         showFullPage(dialog);
     }
 
@@ -1994,6 +2070,22 @@ public final class MainActivity extends Activity {
         welcomeDetail.setGravity(android.view.Gravity.CENTER);
         welcomeDetail.setPadding(dp(12),0,dp(12),0);
         emptyState.addView(welcomeDetail,new LinearLayout.LayoutParams(-1,-2));
+        suggestion=button("",v->{
+            String example;
+            switch(workshop){
+                case "Code":example="Écris une fonction Python qui retire les doublons en conservant l’ordre.";break;
+                case "Image":example="Un lac alpin au coucher du soleil, ciel rose et pins.";break;
+                case "Vidéo":example="Un soleil se lève lentement au-dessus des montagnes.";break;
+                case "Musique":example="Une mélodie douce au piano, lente et apaisante.";break;
+                default:example="Aide-moi à rédiger un e-mail de remerciement court et chaleureux.";
+            }
+            composeAgain(example,false);
+        });
+        MobileChrome.configure(suggestion,MobileChrome.SURFACE,MobileChrome.TEXT,22);
+        suggestion.setTextSize(14);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,dp(48));
+        params.topMargin=dp(12);
+        emptyState.addView(suggestion,params);
         return emptyState;
     }
 
@@ -2011,6 +2103,10 @@ public final class MainActivity extends Activity {
             default: heading="Comment puis-je t’aider ?";
         }
         welcomeTitle.setText(heading);
+        if(suggestion!=null){
+            String[] examples={"Rédiger un e-mail","Écrire une fonction","Imaginer un paysage","Animer une scène","Composer au piano"};
+            suggestion.setText(examples[SwipeNavigation.index(workshop)]);
+        }
         welcomeDetail.setText(model==null?"Choisis un modèle dans la barre du bas":"");
     }
 
@@ -2225,7 +2321,7 @@ public final class MainActivity extends Activity {
                 ui.post(()->{
                     if(isDestroyed())return;
                     if(thread==null)conversationTitle.setText(q);
-                    thread=next;addQuestion(q);addAnswer(result);prompt.setText("");finishJob("Outil local · terminé");followBottom(true);
+                    thread=next;addQuestion(q);addAnswer(result,q,-1);prompt.setText("");finishJob("Outil local · terminé");followBottom(true);
                 });
             }catch(Exception e){ui.post(()->finishJob("Outil local · "+e.getMessage()));}
         });
@@ -2253,7 +2349,7 @@ public final class MainActivity extends Activity {
         final TextView pendingAnswer;
         if(!creating&&!test){
             pendingQuestion=addQuestion(q);
-            pendingAnswer=addAnswer("");
+            pendingAnswer=addAnswer("",q,-1);
             if(previousThread==null)conversationTitle.setText(q);
         }else{
             pendingQuestion=null;
@@ -2299,7 +2395,7 @@ public final class MainActivity extends Activity {
                     endStream();
                     if(!test){
                         thread=nextThread;
-                        pendingAnswer.setText(answer);
+                        displayReply(pendingAnswer,answer);
                         if(prompt.getText().toString().trim().equals(q))prompt.setText("");
                     }else output.setText(answer);
                     finishJob(test?"Test local réussi.":"Génération terminée · réponse locale.");
@@ -2312,7 +2408,7 @@ public final class MainActivity extends Activity {
                     if(isDestroyed())return;
                     endStream();
                     if(pendingQuestion!=null)messages.removeView(pendingQuestion);
-                    if(pendingAnswer!=null&&pendingAnswer!=output)messages.removeView(pendingAnswer);
+                    if(pendingAnswer!=null&&pendingAnswer!=output)messages.removeView((View)pendingAnswer.getParent());
                     if(test)output.setText("");
                     finishJob(cancelled.get()?"Génération annulée.":"Génération : "+e.getMessage());
                 });

@@ -14,13 +14,45 @@ async function request(path,data){
  const r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{'X-Claude-Token':token,...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});
  const body=await r.json();if(!r.ok||body.error)throw Error(body.error||'HTTP '+r.status);return body;
 }
+const drafts={};
+const ideas={
+ Texte:['Comment puis-je t’aider ?','Rédiger un e-mail','Résumer un texte'],
+ Code:['Qu’allons-nous coder ?','Créer une fonction Python','Expliquer une erreur'],
+ Image:['Imagine ton illustration','Un lac au crépuscule','Une forêt enneigée'],
+ Vidéo:['Crée une scène animée','Un soleil qui se lève','Des nuages en mouvement'],
+ Musique:['Compose une mélodie','Piano et cordes','Jazz instrumental']
+};
+function action(text,fn){
+ const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b
+}
+function edit(q){
+ if(working||($('prompt').value&&!confirm('Remplacer le brouillon ?')))return;
+ $('prompt').value=q;$('prompt').focus();
+}
 function draw(){
- $('conversation').replaceChildren();
- for(const turn of chats[kind]||[]){
+ const area=$('conversation'),turns=chats[kind]||[];
+ area.replaceChildren();
+ $('welcome').hidden=!!turns.length;
+ $('greeting').textContent=ideas[kind][0];
+ $('starters').hidden=!!turns.length;
+ $('starters').replaceChildren(...ideas[kind].slice(1).map(label=>action(label,()=>edit(label))));
+ for(const turn of turns.slice(-40)){
   const q=document.createElement('p');q.className='question';q.textContent=turn.q;
   const a=document.createElement('pre');a.textContent=turn.a;
-  $('conversation').append(q,a);
+  const actions=document.createElement('div');actions.className='toolbar';
+  actions.append(action('Modifier',()=>edit(turn.q)));
+  if(turn.a)actions.append(action('Copier',async e=>{
+   const button=e.currentTarget;
+   try{await navigator.clipboard.writeText(turn.a);button.textContent='Copié'}
+   catch{window.getSelection().selectAllChildren(a);$('status').textContent='Réponse sélectionnée. Utilisez Copier.'}
+  }));
+  if((kind==='Texte'||kind==='Code')&&!turn.q.startsWith('/'))actions.append(action('Régénérer',async()=>{
+   if(working||!confirm('Reposer la demande seule dans une nouvelle discussion ? Le brouillon sera remplacé.'))return;
+   if(await fresh()){edit(turn.q);$('form').requestSubmit()}
+  }));
+  area.append(q,a,actions);
  }
+ area.scrollTop=area.scrollHeight;
 }
 function clearMedia(){if(mediaURL)URL.revokeObjectURL(mediaURL);mediaURL='';$('media').replaceChildren()}
 async function showMedia(type){
@@ -45,14 +77,29 @@ async function status(){
  }catch(e){$('status').textContent=e.message+' — ouvrez de nouveau WebUI depuis Claude.';$('send').disabled=true;$('stop').disabled=true;$('fresh').disabled=true}
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
- if(working)return;kind=b.dataset.kind;$('response-limit').hidden=kind!=='Texte'&&kind!=='Code';document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));clearMedia();draw()
+ if(working||kind===b.dataset.kind)return;
+ drafts[kind]=$('prompt').value;
+ kind=b.dataset.kind;$('prompt').value=drafts[kind]||'';$('response-limit').hidden=kind!=='Texte'&&kind!=='Code';document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));clearMedia();draw()
 });
 $('form').onsubmit=async e=>{
  e.preventDefault();if(working)return;
  const q=$('prompt').value.trim();if(!q)return;
- $('send').disabled=true;
- try{const payload={kind,prompt:q};if(kind==='Texte'||kind==='Code')payload.max_tokens=Number($('max-tokens').value);await request('generate',payload);$('prompt').value='';clearMedia();await status()}catch(e){$('status').textContent=e.message;$('send').disabled=false}
+ working=true;clearTimeout(timer);$('send').disabled=true;
+ try{const payload={kind,prompt:q};if(kind==='Texte'||kind==='Code')payload.max_tokens=Number($('max-tokens').value);await request('generate',payload);if($('prompt').value.trim()===q)$('prompt').value='';clearMedia();await status()}catch(e){working=false;$('status').textContent=e.message;$('send').disabled=false;timer=setTimeout(status,3500)}
 };
 $('stop').onclick=async()=>{try{await request('stop',{});await status()}catch(e){$('status').textContent=e.message}};
-$('fresh').onclick=async()=>{try{await request('new',{kind});chats[kind]=[];clearMedia();draw();await status()}catch(e){$('status').textContent=e.message}};
+async function fresh(){
+ if(working)return false;
+ working=true;clearTimeout(timer);
+ try{
+  await request('new',{kind});chats[kind]=[];$('prompt').value='';clearMedia();draw();await status();return !working;
+ }catch(e){working=false;$('status').textContent=e.message;timer=setTimeout(status,3500);return false}
+}
+$('fresh').onclick=fresh;
+$('prompt').onkeydown=e=>{
+ if(e.key==='Enter'&&!e.isComposing&&!e.repeat&&!e.shiftKey&&(e.ctrlKey||e.metaKey||(kind==='Texte'&&matchMedia('(pointer:fine)').matches))){
+  e.preventDefault();if(!$('send').disabled)$('form').requestSubmit();
+ }
+};
+draw();
 if(token)status();else{$('status').textContent='Ouvrez le lien sécurisé dans les paramètres WebUI de Claude.';$('send').disabled=true;$('fresh').disabled=true}

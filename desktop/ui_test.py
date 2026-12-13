@@ -66,6 +66,53 @@ def wait_url(url):
             with urllib.request.urlopen(url,timeout=.2):return
         except Exception:time.sleep(.05)
     raise RuntimeError('server not started')
+def mobile_browser(browser):
+    """Android WebUI assets with an isolated model response and no external network."""
+    root = pathlib.Path(__file__).resolve().parents[1] / 'android/app/src/main/assets/webui'
+    tab = browser.new_page(viewport={'width':390,'height':844}, has_touch=True)
+    errors = []
+    tab.on('pageerror', lambda e: errors.append(str(e)))
+    status = {'model':'local','message':'Prêt','busy':False,'webBusy':False}
+    def serve(route):
+        path = route.request.url.split('/')[-1].split('#')[0]
+        if path in ('status','generate','new'):
+            assert route.request.headers.get('x-claude-token') == 'a'*64
+            if path == 'generate':
+                data = route.request.post_data_json
+                status.update(kind=data['kind'],prompt=data['prompt'],answer='<img src=x> réponse',state='done',id=str(time.monotonic()))
+            if path == 'new':
+                status.update(id='',state='')
+            route.fulfill(json=status)
+        elif path in ('','index.html','app.js','style.css'):
+            route.fulfill(path=root/(path or 'index.html'))
+        else:
+            route.abort()
+    tab.route('**/*',serve)
+    tab.goto('http://localhost/#'+'a'*64)
+    expect(tab.locator('#model')).to_contain_text('local')
+    assert '#' not in tab.url
+    tab.fill('#prompt','Brouillon privé')
+    tab.click('button[data-kind=Code]')
+    expect(tab.locator('#prompt')).to_have_value('')
+    tab.click('button[data-kind=Texte]')
+    expect(tab.locator('#prompt')).to_have_value('Brouillon privé')
+    tab.click('#send')
+    expect(tab.locator('#conversation pre')).to_have_text('<img src=x> réponse')
+    assert not tab.locator('#conversation img').count()
+    tab.get_by_role('button',name='Modifier').click()
+    expect(tab.locator('#prompt')).to_have_value('Brouillon privé')
+    tab.once('dialog',lambda d:d.accept())
+    tab.get_by_role('button',name='Régénérer').click()
+    expect(tab.locator('#conversation pre')).to_have_count(1)
+    for width in (320,390,768,1024,1440):
+        tab.set_viewport_size({'width':width,'height':800})
+        assert tab.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),width
+    tab.click('#fresh')
+    expect(tab.locator('#welcome')).to_be_visible()
+    assert not errors,errors
+    tab.close()
+    print('PASS WebUI Android : session, brouillons, actions, texte non interprété et cinq largeurs')
+
 def run():
     engine=http.server.ThreadingHTTPServer(('127.0.0.1',0),Engine);threading.Thread(target=engine.serve_forever,daemon=True).start()
     base='http://127.0.0.1:'+str(engine.server_port)
@@ -76,11 +123,12 @@ def run():
             line=server.stdout.readline();url=line.split('http://localhost:')[1].strip();url='http://127.0.0.1:'+url;wait_url(url)
             with sync_playwright() as p:
                 browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),args=['--no-sandbox']);page=browser.new_page(accept_downloads=True);errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.route('**/api/update/check',lambda route:route.fulfill(json={'current':'0.2.40','latest':'0.2.40','available':False,'size':7400000}));page.goto(url);page.locator('#models option[value="local:1"]').wait_for(state='attached')
+                mobile_browser(browser)
                 expect(page.locator('#update-banner')).to_be_hidden()
                 assert page.locator('#update-status-strip').count()==0
                 tab_bar = page.get_by_role('navigation', name='Création')
                 expect(tab_bar.get_by_role('button', pressed=True)).to_have_text('Texte')
-                expect(page.locator('#examples')).to_have_css('display', 'grid')
+                expect(page.locator('#examples')).to_have_css('display', 'flex')
                 page.locator('#prompt').fill('Brouillon')
                 page.locator('#examples button').first.click()
                 draft = page.locator('#prompt').input_value()
@@ -256,6 +304,20 @@ def run():
                 page.set_viewport_size({'width':1200,'height':900});page.locator('button[data-kind=texte]').click();page.locator('#prompt').fill('Test');page.locator('#generate').click();expect(page.locator('#state')).to_have_text('Terminé', timeout=10000);assert 'Bonjour test' in page.locator('#result').inner_text();print('PASS chat simulé dans l’interface')
                 with page.expect_download() as d:page.locator('#files button').first.click()
                 assert d.value.suggested_filename=='reponse.txt';assert pathlib.Path(d.value.path()).read_text()=='Bonjour test';print('PASS téléchargement natif sans blob mémoire')
+                expect(page.locator('#prompt')).to_have_value('')
+                expect(page.locator('#transcript .question')).to_contain_text('Test')
+                page.locator('#transcript .question').get_by_role('button',name='Modifier').click()
+                expect(page.locator('#prompt')).to_have_value('Test')
+                page.locator('#prompt').fill('')
+                with page.expect_download() as exported_chat:
+                    page.locator('#save-chat').click()
+                assert 'Bonjour test' in pathlib.Path(exported_chat.value.path()).read_text(encoding='utf-8')
+                page.once('dialog',lambda d:d.dismiss())
+                page.locator('#retry').click()
+                expect(page.locator('#result')).to_have_text('Bonjour test')
+                page.evaluate("formatAnswer(document.querySelector('#result'), " + json.dumps("| Nom | Valeur |\n| --- | --- |\n| a | 42 |") + ")")
+                expect(page.locator('#result tbody td').last).to_have_text('42')
+                print('PASS édition, export, annulation de régénération et tableau Markdown')
                 page.locator('#history-open').click()
                 expect(page.locator('#outputs summary').first).to_contain_text('Test')
                 page.locator('#thread-search').fill('absent-42')
