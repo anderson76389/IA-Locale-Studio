@@ -192,21 +192,25 @@ func (s *Studio) comfyCheckpoints(ctx context.Context)([]string,error){
  return parseComfyCheckpoints(raw)
 }
 type imagePresetRequest struct{
+ Shape string `json:"shape"`
  Checkpoint string `json:"checkpoint"`
  Size int `json:"size"`
 }
 func validImagePreset(q imagePresetRequest)bool{
- return safeCheckpoint(q.Checkpoint)&&(q.Size==512||q.Size==768||q.Size==1024)
+ return (q.Shape==""||q.Shape=="square"||q.Shape=="portrait"||q.Shape=="landscape")&&safeCheckpoint(q.Checkpoint)&&(q.Size==512||q.Size==768||q.Size==1024)
 }
 func buildImagePreset(q imagePresetRequest,seed uint32)(map[string]any,error){
  if !validImagePreset(q){return nil,errors.New("Checkpoint safetensors et taille standard requis")}
+ width,height:=q.Size,q.Size
+ if q.Shape=="portrait"{width=q.Size*3/4}
+ if q.Shape=="landscape"{height=q.Size*3/4}
  node:=func(kind string,inputs map[string]any)any{return map[string]any{"class_type":kind,"inputs":inputs}}
  link:=func(id string,slot int)[]any{return []any{id,slot}}
  return map[string]any{
   "1":node("CheckpointLoaderSimple",map[string]any{"ckpt_name":q.Checkpoint}),
   "2":node("CLIPTextEncode",map[string]any{"text":"{{PROMPT}}","clip":link("1",1)}),
   "3":node("CLIPTextEncode",map[string]any{"text":"","clip":link("1",1)}),
-  "4":node("EmptyLatentImage",map[string]any{"width":q.Size,"height":q.Size,"batch_size":1}),
+  "4":node("EmptyLatentImage",map[string]any{"width":width,"height":height,"batch_size":1}),
   "5":node("KSampler",map[string]any{"model":link("1",0),"positive":link("2",0),"negative":link("3",0),"latent_image":link("4",0),"seed":seed,"steps":20,"cfg":7.0,"sampler_name":"euler","scheduler":"normal","denoise":1.0}),
   "6":node("VAEDecode",map[string]any{"samples":link("5",0),"vae":link("1",2)}),
   "7":node("SaveImage",map[string]any{"images":link("6",0),"filename_prefix":"Claude"}),

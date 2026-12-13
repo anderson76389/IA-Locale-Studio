@@ -256,6 +256,34 @@ def run():
                 page.set_viewport_size({'width':1200,'height':900});page.locator('button[data-kind=texte]').click();page.locator('#prompt').fill('Test');page.locator('#generate').click();expect(page.locator('#state')).to_have_text('Terminé', timeout=10000);assert 'Bonjour test' in page.locator('#result').inner_text();print('PASS chat simulé dans l’interface')
                 with page.expect_download() as d:page.locator('#files button').first.click()
                 assert d.value.suggested_filename=='reponse.txt';assert pathlib.Path(d.value.path()).read_text()=='Bonjour test';print('PASS téléchargement natif sans blob mémoire')
+                page.locator('#history-open').click()
+                expect(page.locator('#outputs summary').first).to_contain_text('Test')
+                page.locator('#thread-search').fill('absent-42')
+                expect(page.locator('#no-match')).to_be_visible()
+                page.locator('#thread-search').fill('test')
+                page.locator('#outputs summary').first.click()
+                page.get_by_role('button',name='Épingler',exact=True).click()
+                expect(page.locator('#outputs .pinned')).to_have_count(1)
+                page.get_by_role('button',name='Ouvrir et reprendre').first.click()
+                expect(page.locator('#transcript')).to_contain_text('Bonjour test')
+                page.locator('button[data-kind=code]').click()
+                expect(page.locator('#transcript')).to_be_hidden()
+                page.locator('button[data-kind=texte]').click()
+                expect(page.locator('#transcript')).to_contain_text('Bonjour test')
+                expect(page.locator('#outputs .pinned')).to_have_count(1)
+                page.evaluate('''() => {
+                    const d = new DataTransfer();
+                    d.items.add(new File(['test'], 'test.txt'));
+                    document.getElementById('prompt').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:d}));
+                }''')
+                expect(page.locator('#attachment-count')).to_have_text('(1)')
+                page.locator('#remove-files').click()
+                expect(page.locator('#attachment-count')).to_be_empty()
+                page.evaluate("formatAnswer(document.querySelector('#result'), " + json.dumps("**Titre**\n```js\nconst x = '<img src=x>';\n```") + ")")
+                expect(page.locator('#result strong')).to_have_text('Titre')
+                expect(page.locator('#result .keyword')).to_have_text('const')
+                expect(page.locator('#result img')).to_have_count(0)
+                print('PASS recherche, épinglage, conversations isolées, dépôt et rendu de code')
                 page.locator('#clear').click()
                 page.locator('#prompt').fill('Test reprise interrompue')
                 page.locator('#generate').click()
@@ -275,6 +303,20 @@ def run():
                 print('PASS continuation texte interrompu avec contexte conservé')
 
                 page.locator('button[data-kind=code]').click()
+                page.locator('#code-pad summary').click()
+                page.locator('#source-files').set_input_files([
+                    {'name': 'demo.py','mimeType':'text/plain','buffer': b'print(42)'},
+                    {'name': 'notes.txt','mimeType':'text/plain','buffer': b'Exemple'}
+                ])
+                expect(page.locator('#source-code')).to_have_value('--- demo.py ---\nprint(42)\n\n--- notes.txt ---\nExemple')
+                page.locator('#source-add').click()
+                assert 'print(42)' in page.locator('#prompt').input_value()
+                with page.expect_download() as exported:
+                    page.locator('#source-save').click()
+                assert exported.value.suggested_filename=='studio-code.txt'
+                page.locator('#source-clear').click()
+                page.locator('#code-pad summary').click()
+                print('PASS éditeur local et export texte')
                 page.locator('#prompt').fill('Écris une fonction de test')
                 page.locator('#generate').click()
                 expect(page.locator('#result')).to_contain_text('Bonjour test', timeout=10000)

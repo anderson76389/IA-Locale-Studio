@@ -27,7 +27,7 @@ final class ModelFiles {
             } finally {part.delete();}
         }
     }
-    private static boolean identical(File a,File b,BooleanSupplier cancelled) throws IOException {
+    static boolean identical(File a,File b,BooleanSupplier cancelled) throws IOException {
         try(InputStream left=new BufferedInputStream(new FileInputStream(a));InputStream right=new BufferedInputStream(new FileInputStream(b))){
             byte[] x=new byte[65536],y=new byte[65536];
             while(true){

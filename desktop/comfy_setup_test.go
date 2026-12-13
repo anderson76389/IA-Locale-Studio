@@ -48,8 +48,8 @@ func TestComfyPreset(t *testing.T){
  if n["text"]!="A landscape"{t.Fatal(n)}
  sampler:=replaced["5"].(map[string]any)["inputs"].(map[string]any)
  if sampler["seed"]!=float64(42)||sampler["steps"]!=float64(20){t.Fatal(sampler)}
- if _,e=buildImagePreset(imagePresetRequest{"../bad.safetensors",512},0);e==nil{t.Fatal("accepted unsafe name")}
- if _,e=buildImagePreset(imagePresetRequest{"sdxl.safetensors",4096},0);e==nil{t.Fatal("accepted excessive image size")}
+ if _,e=buildImagePreset(imagePresetRequest{Checkpoint:"../bad.safetensors",Size:512},0);e==nil{t.Fatal("accepted unsafe name")}
+ if _,e=buildImagePreset(imagePresetRequest{Checkpoint:"sdxl.safetensors",Size:4096},0);e==nil{t.Fatal("accepted excessive image size")}
 }
 func TestComfyAPI(t *testing.T){
  s:=studioWith(t,func(w http.ResponseWriter,r *http.Request){
@@ -62,6 +62,6 @@ func TestComfyAPI(t *testing.T){
  if w:=req(t,s,"GET","/api/comfy/checkpoints",nil,true);w.Code!=200||!strings.Contains(w.Body.String(),"sdxl.safetensors"){t.Fatal(w.Code,w.Body.String())}
  if w:=req(t,s,"POST","/api/comfy/start",map[string]any{"layout":"unknown","exe":"anything"},true);w.Code!=400{t.Fatal(w.Code)}
  if w:=req(t,s,"POST","/api/comfy/start",map[string]any{"layout":"portable-amd"},true);w.Code!=409{t.Fatal(w.Code)}
- if w:=req(t,s,"POST","/api/comfy/image-workflow",imagePresetRequest{"uninstalled.safetensors",512},true);w.Code!=409{t.Fatal(w.Code)}
- if w:=req(t,s,"POST","/api/comfy/image-workflow",imagePresetRequest{"sdxl.safetensors",512},true);w.Code!=200||!strings.Contains(w.Body.String(),"{{PROMPT}}"){t.Fatal(w.Code,w.Body.String())}
+ if w:=req(t,s,"POST","/api/comfy/image-workflow",imagePresetRequest{Checkpoint:"uninstalled.safetensors",Size:512},true);w.Code!=409{t.Fatal(w.Code)}
+ if w:=req(t,s,"POST","/api/comfy/image-workflow",imagePresetRequest{Checkpoint:"sdxl.safetensors",Size:512},true);w.Code!=200||!strings.Contains(w.Body.String(),"{{PROMPT}}"){t.Fatal(w.Code,w.Body.String())}
 }
