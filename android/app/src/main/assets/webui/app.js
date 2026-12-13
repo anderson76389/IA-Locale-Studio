@@ -14,6 +14,22 @@ async function request(path,data){
  const r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{'X-Claude-Token':token,...(data===undefined?{}:{'Content-Type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});
  const body=await r.json();if(!r.ok||body.error)throw Error(body.error||'HTTP '+r.status);return body;
 }
+for(const id of ['reading','still']){
+ const el=$(id);
+ try{
+  const value=localStorage.getItem('claude-web-'+id);
+  if(id==='still')el.checked=value==='true';
+  else if(['normal','small','large'].includes(value))el.value=value;
+ }catch{}
+ el.onchange=()=>{
+  const value=id==='still'?String(el.checked):el.value;
+  document.documentElement.dataset[id]=value;
+  try{localStorage.setItem('claude-web-'+id,value)}catch{}
+ };
+ el.onchange();
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('preferences').open=false});
+document.addEventListener('click',e=>{if(!$('preferences').contains(e.target))$('preferences').open=false});
 const drafts={};
 const ideas={
  Texte:['Comment puis-je t’aider ?','Rédiger un e-mail','Résumer un texte'],
@@ -54,27 +70,37 @@ function draw(){
  }
  area.scrollTop=area.scrollHeight;
 }
-function clearMedia(){if(mediaURL)URL.revokeObjectURL(mediaURL);mediaURL='';$('media').replaceChildren()}
+let mediaVersion=0;
+function clearMedia(){mediaVersion++;if(mediaURL)URL.revokeObjectURL(mediaURL);mediaURL='';$('media').replaceChildren()}
 async function showMedia(type){
  clearMedia();
+ const version=mediaVersion;
  const res=await fetch('/api/output',{headers:{'X-Claude-Token':token}});if(!res.ok)return;
- mediaURL=URL.createObjectURL(await res.blob());
+ const blob=await res.blob();if(version!==mediaVersion)return;
+ mediaURL=URL.createObjectURL(blob);
  const element=document.createElement(type==='png'?'img':type==='mp4'?'video':'audio');
  element.src=mediaURL;if(type!=='png')element.controls=true;else element.alt='Création locale';$('media').append(element)
 }
+let revision=0;
+document.addEventListener('visibilitychange',()=>{
+ clearTimeout(timer);
+ if(!document.hidden&&token&&!submitting)status();
+});
+let submitting=false;
 async function status(){
+ const version=++revision;
  try{
-  const s=await request('status');
+  const s=await request('status');if(version!==revision)return;
   $('model').textContent=s.model?'Modèle : '+s.model:'Choisir un modèle dans Claude sur le téléphone';
   $('status').textContent=s.message||'Prêt';
   working=s.busy;$('max-tokens').disabled=s.busy;$('send').disabled=s.busy;$('stop').disabled=!s.webBusy;$('fresh').disabled=s.busy;
   document.querySelectorAll('nav button').forEach(b=>b.disabled=s.busy);
   if(s.id&&s.state==='done'&&(s.id!==lastId||lastState!=='done')){
    lastId=s.id;lastState=s.state;
-   (chats[s.kind]??=[]).push({q:s.prompt,a:s.answer});if(s.kind===kind){draw();if(s.media)await showMedia(s.media)}
+   (chats[s.kind]??=[]).push({q:s.prompt,a:s.answer});if(chats[s.kind].length>40)chats[s.kind].shift();if(s.kind===kind){draw();if(s.media)await showMedia(s.media)}
   }else if(s.id){lastState=s.state;if(s.state!=='done')lastId=s.id}
-  clearTimeout(timer);timer=setTimeout(status,s.busy?700:2500)
- }catch(e){$('status').textContent=e.message+' — ouvrez de nouveau WebUI depuis Claude.';$('send').disabled=true;$('stop').disabled=true;$('fresh').disabled=true}
+  if(version===revision&&!document.hidden){clearTimeout(timer);timer=setTimeout(status,s.busy?700:3500)}
+ }catch(e){if(version!==revision)return;if(!document.hidden)timer=setTimeout(status,10000);$('status').textContent=e.message+' — ouvrez de nouveau WebUI depuis Claude.';$('send').disabled=true;$('stop').disabled=true;$('fresh').disabled=true}
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  if(working||kind===b.dataset.kind)return;
@@ -84,16 +110,16 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 $('form').onsubmit=async e=>{
  e.preventDefault();if(working)return;
  const q=$('prompt').value.trim();if(!q)return;
- working=true;clearTimeout(timer);$('send').disabled=true;
- try{const payload={kind,prompt:q};if(kind==='Texte'||kind==='Code')payload.max_tokens=Number($('max-tokens').value);await request('generate',payload);if($('prompt').value.trim()===q)$('prompt').value='';clearMedia();await status()}catch(e){working=false;$('status').textContent=e.message;$('send').disabled=false;timer=setTimeout(status,3500)}
+ working=true;submitting=true;revision++;clearTimeout(timer);$('send').disabled=true;
+ try{const payload={kind,prompt:q};if(kind==='Texte'||kind==='Code')payload.max_tokens=Number($('max-tokens').value);await request('generate',payload);if($('prompt').value.trim()===q)$('prompt').value='';clearMedia();await status()}catch(e){working=false;$('status').textContent=e.message;$('send').disabled=false;timer=setTimeout(status,3500)}finally{submitting=false}
 };
 $('stop').onclick=async()=>{try{await request('stop',{});await status()}catch(e){$('status').textContent=e.message}};
 async function fresh(){
  if(working)return false;
- working=true;clearTimeout(timer);
+ working=true;submitting=true;revision++;clearTimeout(timer);
  try{
   await request('new',{kind});chats[kind]=[];$('prompt').value='';clearMedia();draw();await status();return !working;
- }catch(e){working=false;$('status').textContent=e.message;timer=setTimeout(status,3500);return false}
+ }catch(e){working=false;$('status').textContent=e.message;timer=setTimeout(status,3500);return false}finally{submitting=false}
 }
 $('fresh').onclick=fresh;
 $('prompt').onkeydown=e=>{

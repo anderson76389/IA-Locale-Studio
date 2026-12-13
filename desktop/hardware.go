@@ -135,6 +135,11 @@ func hardwareFromReport(r Report) hardwareProfile {
  }
  // Never spend the full RAM budget or promise GPU offload.
  if h.RAMTotal>0 && h.Budget>h.RAMTotal/2 {h.Budget=h.RAMTotal/2}
+ // Leave headroom for the OS, activations and other applications.
+ if best.UsedBytes!=nil && *best.UsedBytes>=0 && *best.UsedBytes<=best.DedicatedBytes {
+  h.Budget=min(h.Budget,(best.DedicatedBytes-*best.UsedBytes)*8/10)
+ }
+ if h.RAMAvailable>0 {h.Budget=min(h.Budget,h.RAMAvailable*3/4)}
  if h.Budget>=5*gib {
   h.Context=4096;h.Tokens=1024
   h.TextModel="qwen2.5:7b";h.CodeModel="qwen2.5-coder:7b"
