@@ -182,7 +182,6 @@
 .assistant-category summary>.setting-icon,.settings-details summary>.setting-icon{margin:0 8px 0 5px}
 .settings-actions button .setting-icon,.settings-row button .setting-icon{width:17px;height:17px;margin-right:6px}
 .settings-row label>.setting-icon{width:16px;height:16px;margin-right:4px}
-@media(max-height:500px){
 /* Same pictogram vocabulary and tonal palette as the native Android settings. */
 :root{--icon-lavender:#c7b9f4;--icon-lavender-bg:#39334b;--icon-blue:#9ed5eb;--icon-blue-bg:#243b48;--icon-green:#a0daba;--icon-green-bg:#253c34;--icon-gold:#f0cc91;--icon-gold-bg:#493b2c;--icon-red:#ffb2b7;--icon-red-bg:#482e35}
 :root[data-theme=light]{--icon-lavender:#60468e;--icon-lavender-bg:#e0d6f4;--icon-blue:#285f74;--icon-blue-bg:#d9ecf4;--icon-green:#236b50;--icon-green-bg:#daefe4;--icon-gold:#80520c;--icon-gold-bg:#f6e8d0;--icon-red:#9e3f47;--icon-red-bg:#f5e0e3}
@@ -250,3 +249,34 @@
 #media-preview{margin:12px 0;min-width:0}#media-preview[hidden]{display:none}#media-preview img,#media-preview video{display:block;width:auto;max-width:100%;max-height:440px;margin:auto;border-radius:12px;object-fit:contain}#media-preview audio{width:100%;max-width:100%}#video-preset-controls select,#music-preset-controls select{max-width:100%}#video-preset-controls .line label{flex:1;min-width:0}#music-lyrics{min-height:84px}
 
 #resource-model{display:block;width:100%;margin:8px 0}#resource-inventory{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}#resource-feedback{overflow-wrap:anywhere}
+
+/* Composer and contextual starters */
+#tabs svg { display: block }
+.compose summary { cursor: pointer; padding: 6px 0 }
+.compose details { margin: 6px 0 }
+#subtitle { margin: 4px 0 18px }
+#prompt { display: block; margin-bottom: 14px; border-radius: 14px; padding: 14px }
+#generate { order: -1; padding-inline: 22px }
+#stop:disabled { display: none }
+.actions button { font-size: 13px }
+#ideas:not([hidden]) {
+  padding: clamp(18px, 3vw, 42px) clamp(10px, 2vw, 28px);
+  margin-top: 20px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent);
+  border-radius: 18px;
+}
+#ideas h3 { font-size: clamp(20px, 2vw, 26px); margin: 8px 0 22px; letter-spacing: -.025em }
+#examples { display: grid; gap: 10px }
+#examples button {
+  text-align: left; background: var(--panel); font-size: 14px;
+  padding: 16px; border-radius: 14px; min-height: 52px;
+}
+#examples button::after { content: ''; float: right; width: 7px; height: 7px; margin: 6px 3px; border: solid var(--accent); border-width: 2px 2px 0 0; transform: rotate(45deg) }
+#examples button:hover { border-color: var(--accent) }
+#copy-result { min-height: 34px; padding: 5px 10px; font-size: 13px }
+#prompt, #result, #search { scroll-margin-top: calc(var(--header-height, 70px) + 92px) }
+@media (max-width: 760px) {
+  #prompt { font-size: 16px }
+  .compose summary { min-height: 42px; padding-block: 12px }
+  #tabs svg { width: 18px; height: 18px }
+}
