@@ -119,6 +119,11 @@ def mobile_browser(browser):
     for width in (320,390,768,1024,1440):
         tab.set_viewport_size({'width':width,'height':800})
         assert tab.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),width
+    tab.evaluate("chats.Texte=Array.from({length:16},(_,i)=>({q:'Test '+i,a:'Résultat '+i})); draw(); messagesArea.scrollTop=0;draw(true)")
+    expect(tab.locator('#jump-end')).to_be_visible()
+    tab.click('#jump-end')
+    expect(tab.locator('#jump-end')).to_be_hidden()
+    assert tab.evaluate('atEnd()')
     tab.click('#fresh')
     expect(tab.locator('#welcome')).to_be_visible()
     assert not errors,errors
@@ -136,12 +141,34 @@ def run():
             with sync_playwright() as p:
                 browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),args=['--no-sandbox']);page=browser.new_page(accept_downloads=True);errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.route('**/api/update/check',lambda route:route.fulfill(json={'current':'0.2.40','latest':'0.2.40','available':False,'size':7400000}));page.goto(url);page.locator('#models option[value="local:1"]').wait_for(state='attached')
                 mobile_browser(browser)
+                page.evaluate('''() => {
+                    transcriptFor('texte',Array.from({length:30},(_,i)=>({role:'user',content:'Long message '+i})));
+                    controls();feed.scrollTop=25;
+                }''')
+                expect(page.locator('#jump-end')).to_be_visible()
+                page.evaluate('''() => {
+                    pending={id:'test-long',prompt:'Question',thread:'history-test'};
+                    render({id:'test-long',state:'done',kind:'texte',text:'Réponse',files:[]});
+                }''')
+                assert page.evaluate('feed.scrollTop')<80
+                page.click('#jump-end')
+                expect(page.locator('#jump-end')).to_be_hidden()
+                assert page.evaluate('atEnd()')
+                page.reload()
+                page.locator('#models option[value="local:1"]').wait_for(state='attached')
+                print('PASS lecture sans saut et retour au dernier message')
                 page.set_viewport_size({'width':1366,'height':820})
                 expect(page.locator('#shortcuts #clear')).to_be_visible()
                 page.keyboard.press('Control+k')
                 expect(page.locator('#thread-search')).to_be_focused()
                 page.keyboard.press('Escape')
                 page.keyboard.press('Control+,')
+                page.select_option('#type-size','large')
+                expect(page.locator('html')).to_have_attribute('data-type-size','large')
+                page.reload()
+                expect(page.locator('html')).to_have_attribute('data-type-size','large')
+                page.click('#settings')
+                page.select_option('#type-size','normal')
                 page.select_option('#jump-settings',label='Moteurs et performances')
                 expect(page.locator('#dialog .settings-section:focus h3').first).to_have_text('Moteurs et performances')
                 page.keyboard.press('Escape')

@@ -935,7 +935,23 @@ public final class MainActivity extends Activity {
         LinearLayout root = column();
         root.setPadding(dp(12),dp(10),dp(12),dp(10));
         scroll.addView(root);
-        screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        FrameLayout readingPane=new FrameLayout(this);
+        readingPane.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+        Button newest=MobileChrome.icon(this,"latest","Dernier message",true,v->{
+            clearFollow();
+            scroll.scrollTo(0,Math.max(0,root.getHeight()-scroll.getHeight()));
+        });
+        newest.setVisibility(View.INVISIBLE);
+        newest.setElevation(dp(3));
+        FrameLayout.LayoutParams jumpParams=new FrameLayout.LayoutParams(dp(44),dp(44),
+            android.view.Gravity.CENTER_HORIZONTAL|android.view.Gravity.BOTTOM);
+        jumpParams.bottomMargin=dp(6);
+        readingPane.addView(newest,jumpParams);
+        Runnable updateJump=()->newest.setVisibility(nearBottom()?View.INVISIBLE:View.VISIBLE);
+        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->updateJump.run());
+        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());
+        scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());
+        screen.addView(readingPane,new LinearLayout.LayoutParams(-1,0,1));
         connection = label("", 11);
         connection.setTextColor(MobileChrome.MUTED);
         connection.setPadding(0,dp(3),0,0);

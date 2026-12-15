@@ -45,7 +45,15 @@ function edit(q){
  if(working||($('prompt').value&&!confirm('Remplacer le brouillon ?')))return;
  $('prompt').value=q;$('prompt').focus();
 }
-function draw(){
+const messagesArea=$('conversation');
+const atEnd=()=>messagesArea.scrollHeight-messagesArea.scrollTop-messagesArea.clientHeight<80;
+function updateJump(){ $('jump-end').hidden=!messagesArea.clientHeight||atEnd() }
+$('jump-end').onclick=()=>{messagesArea.scrollTop=messagesArea.scrollHeight;updateJump()};
+messagesArea.addEventListener('scroll',updateJump,{passive:true});
+const jumpObserver=new ResizeObserver(updateJump);
+jumpObserver.observe(messagesArea);
+function draw(preserve=false){
+ const follow=!preserve||atEnd(),readingY=messagesArea.scrollTop;
  const area=$('conversation'),turns=chats[kind]||[];
  area.replaceChildren();
  $('welcome').hidden=!!turns.length;
@@ -68,7 +76,7 @@ function draw(){
   }));
   area.append(q,a,actions);
  }
- area.scrollTop=area.scrollHeight;
+ area.scrollTop=follow?area.scrollHeight:readingY;updateJump();
 }
 let mediaVersion=0;
 function clearMedia(){mediaVersion++;if(mediaURL)URL.revokeObjectURL(mediaURL);mediaURL='';$('media').replaceChildren()}
@@ -97,7 +105,7 @@ async function status(){
   document.querySelectorAll('nav button').forEach(b=>b.disabled=s.busy);
   if(s.id&&s.state==='done'&&(s.id!==lastId||lastState!=='done')){
    lastId=s.id;lastState=s.state;
-   (chats[s.kind]??=[]).push({q:s.prompt,a:s.answer});if(chats[s.kind].length>40)chats[s.kind].shift();if(s.kind===kind){draw();if(s.media)await showMedia(s.media)}
+   (chats[s.kind]??=[]).push({q:s.prompt,a:s.answer});if(chats[s.kind].length>40)chats[s.kind].shift();if(s.kind===kind){draw(true);if(s.media)await showMedia(s.media)}
   }else if(s.id){lastState=s.state;if(s.state!=='done')lastId=s.id}
   if(version===revision&&!document.hidden){clearTimeout(timer);timer=setTimeout(status,s.busy?700:3500)}
  }catch(e){if(version!==revision)return;if(!document.hidden)timer=setTimeout(status,10000);$('status').textContent=e.message+' — ouvrez de nouveau WebUI depuis Claude.';$('send').disabled=true;$('stop').disabled=true;$('fresh').disabled=true}
