@@ -73,13 +73,16 @@ def mobile_browser(browser):
     errors = []
     tab.on('pageerror', lambda e: errors.append(str(e)))
     status = {'model':'local','message':'Prêt','busy':False,'webBusy':False}
+    generations = []
     def serve(route):
         path = route.request.url.split('/')[-1].split('#')[0]
         if path in ('status','generate','new'):
             assert route.request.headers.get('x-claude-token') == 'a'*64
             if path == 'generate':
                 data = route.request.post_data_json
-                status.update(kind=data['kind'],prompt=data['prompt'],answer='<img src=x> réponse',state='done',id=str(time.monotonic()))
+                generations.append(data['prompt'])
+                answer = '<img src=x> réponse' if len(generations)==1 else 'Deuxième réponse'
+                status.update(kind=data['kind'],prompt=data['prompt'],answer=answer,state='done',id=str(time.monotonic()))
             if path == 'new':
                 status.update(id='',state='')
             route.fulfill(json=status)
@@ -115,7 +118,9 @@ def mobile_browser(browser):
     expect(tab.locator('#prompt')).to_have_value('Brouillon privé')
     tab.once('dialog',lambda d:d.accept())
     tab.get_by_role('button',name='Régénérer').click()
-    expect(tab.locator('#conversation pre')).to_have_count(1)
+    # The first response stays visible while the new conversation is opening.
+    expect(tab.locator('#conversation pre')).to_have_text(['Deuxième réponse'])
+    assert generations == ['Brouillon privé', 'Brouillon privé']
     for width in (320,390,768,1024,1440):
         tab.set_viewport_size({'width':width,'height':800})
         assert tab.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),width
