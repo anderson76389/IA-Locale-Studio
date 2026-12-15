@@ -7,7 +7,7 @@ Les APK Android ne peuvent être mis à jour par-dessus une installation que si 
 Utilisez un PC de confiance avec Java (JDK 17+) et GitHub CLI (`gh`) installé. Authentifiez-vous avec le compte propriétaire du dépôt (`gh auth login`). Dans le dépôt cloné, exécutez sous PowerShell :
 
 ```powershell
-.\scripts\configurer-signature-android.ps1
+.\.github\scripts\configurer-signature-android.ps1
 ```
 
 Le script crée ou réutilise une clé privée locale dans `%LOCALAPPDATA%\Claude-signing` et transmet les quatre valeurs directement aux secrets Actions, sans les afficher ni les ajouter à Git. Il refuse d'écraser une configuration existante. **Conservez une copie sécurisée de la clé et de son mot de passe, hors de GitHub.** Ne partagez jamais ces fichiers.

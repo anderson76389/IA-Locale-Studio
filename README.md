@@ -1,31 +1,21 @@
 <div align="center">
 
-<img src="desktop/web/studio-icon.svg" width="68" alt="">
+<img src="desktop/web/studio-icon.svg" width="54" alt="">
 
 # Claude · IA Locale Studio
 
-**Texte · Code · Image · Vidéo · Musique**
+## [↓ Télécharger la dernière version](https://github.com/anderson76389/IA-Locale-Studio/releases/latest) · [Toutes les Releases](https://github.com/anderson76389/IA-Locale-Studio/releases)
 
-Choisissez vos modèles et créez hors ligne sur votre appareil.
+**[Windows x64 · EXE](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio.exe)　·　[Linux x64](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio-Linux)　·　[Android 8+ · APK](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio.apk)**
 
-[**Télécharger la dernière version**](https://github.com/anderson76389/IA-Locale-Studio/releases/latest) · [Toutes les versions](https://github.com/anderson76389/IA-Locale-Studio/releases)
+Texte · Code · Image · Vidéo · Musique
 
-[Windows x64 · EXE](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio.exe) · [Linux x64](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio-Linux) · [Android 8+ · APK](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio.apk)
+Crée hors ligne avec les modèles de ton choix. Aucun téléchargement automatique de modèle.
 
-<img src="docs/interface-pc.jpg" width="880" alt="Atelier Texte sur PC avec barre latérale et idées de départ">
+[Guide de démarrage](docs/guide.md) · [PC](desktop/README.md) · [Android](android/README.md)
+
+<img src="docs/images/interface-pc.jpg" width="720" alt="Atelier Texte sur PC">
+
+<sub>Projet indépendant, sans affiliation avec Anthropic ni modèle Claude intégré.</sub>
 
 </div>
-
-## Nouveautés de la v1.0.0
-
-Sur grand écran, retrouvez vos discussions épinglées à gauche. **Ctrl + K** recherche une discussion et **Ctrl + ,** ouvre les réglages. Sur Android, recherchez un réglage ou un modèle installé et gardez votre brouillon en passant d’un écran à l’autre.
-
-## Premier lancement
-
-**[Sur PC](desktop/README.md)**, lancez le fichier pour ouvrir le studio dans votre navigateur. Utilisez Ollama pour le texte et le code, ComfyUI pour les médias. Vous pouvez continuer une réponse interrompue et libérer la mémoire des moteurs depuis les réglages.
-
-**[Sur Android](android/README.md)**, ouvrez **Choisir un modèle** pour importer un GGUF ou le télécharger depuis Hugging Face. Les ateliers média sont allégés. Dans **Performances**, choisissez Automatique, Économie ou Rapide.
-
-Aucun modèle ne se télécharge automatiquement. Le projet est indépendant, sans affiliation avec Anthropic ni modèle Claude intégré.
-
-[Guide détaillé](docs/guide.md) · [Signature Android](docs/ANDROID_SIGNING.md) · [Tests](https://github.com/anderson76389/IA-Locale-Studio/actions)

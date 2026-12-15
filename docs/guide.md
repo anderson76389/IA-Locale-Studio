@@ -4,21 +4,9 @@
 
 ## Installation
 
-<div align="center">
+[Dernière version](https://github.com/anderson76389/IA-Locale-Studio/releases/latest) · [Toutes les Releases](https://github.com/anderson76389/IA-Locale-Studio/releases)
 
-| 🖥️ Windows | 🐧 Linux | 📱 Android |
-|:---:|:---:|:---:|
-| Windows x64 | Linux x64 | Android 8+ |
-| EXE direct | Exécutable direct | APK ARM64 / x86-64 |
-| [**Télécharger Windows**](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio.exe) | [**Télécharger Linux**](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio-Linux) | [**Télécharger Android**](https://github.com/anderson76389/IA-Locale-Studio/releases/latest/download/IA-Locale-Studio.apk) |
-
-Trois fichiers, une même version, aucun ZIP.
-
-</div>
-
-> Les releases numérotées affichées comme dernières versions restent expérimentales. Les anciennes préversions sont conservées.
-
-
+Dans **Assets**, choisis le fichier de ton appareil. Les archives « Source code » contiennent le code du projet.
 
 | Appareil | Fichier à choisir | Premier lancement |
 | --- | --- | --- |
@@ -38,9 +26,11 @@ Trois fichiers, une même version, aucun ZIP.
 
 **Sur Android**, le téléphone exécute le modèle sur son CPU. Le menu **☰** donne accès aux ateliers et à leur historique. Retrouve une discussion par son titre ou maintiens le doigt dessus pour la supprimer. La bibliothèque propose trois modèles pour démarrer. **Rechercher** permet aussi de parcourir les dépôts GGUF publics de Hugging Face et de choisir un fichier selon sa taille. Le téléchargement initial demande Internet. Un modèle installé fonctionne hors ligne.
 
-**Sur PC**, installe Ollama ou ComfyUI avec les modèles correspondant aux ateliers que tu utilises. Le guide PC détaille la configuration de chaque moteur.
+**Sur PC**, installe Ollama ou ComfyUI avec les modèles correspondant aux ateliers que tu utilises. Le [guide PC](../desktop/README.md) détaille la configuration de chaque moteur.
 
-<p align="center"><img src="interface-pc.jpg" width="820" alt="Capture de l’atelier Texte dans le navigateur sur PC"></p>
+<p align="center"><img src="images/interface-pc.jpg" width="820" alt="Capture de l’atelier Texte dans le navigateur sur PC"></p>
+
+Sur grand écran, la barre latérale regroupe les discussions récentes et épinglées. **Ctrl + K** lance une recherche et **Ctrl + ,** ouvre les réglages.
 
 ## Mise à jour intégrée
 
