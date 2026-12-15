@@ -145,6 +145,8 @@ final class MobileChrome {
                     line(canvas,12,5,12,19);line(canvas,5,12,19,12);break;
                 case "back":
                     line(canvas,5,12,20,12);poly(canvas,12,5,5,12,12,19);break;
+                case "latest":
+                    line(canvas,12,4,12,20);poly(canvas,5,13,12,20,19,13);break;
                 case "send":
                     line(canvas,12,20,12,4);poly(canvas,5,11,12,4,19,11);break;
                 case "add-file":

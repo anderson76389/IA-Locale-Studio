@@ -469,3 +469,7 @@ body:is([data-kind=image],[data-kind=video],[data-kind=musique]) #ideas img {dis
  @keyframes open-panel{from{opacity:0;translate:0 6px}}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+.jump-anchor{position:relative;height:0}
+#jump-end{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:2;border-radius:50%;width:44px;height:44px;padding:0;background:var(--panel);color:inherit;border:1px solid var(--muted);box-shadow:0 3px 14px #0002;font:22px system-ui;cursor:pointer}
+#jump-end[hidden]{display:none}

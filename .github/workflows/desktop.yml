@@ -2,6 +2,7 @@ name: Desktop - Windows et Linux
 on:
   pull_request:
     paths:
+      - '.github/scripts/*retention.py'
       - 'VERSION'
       - 'android/**'
       - 'README.md'
@@ -15,6 +16,7 @@ on:
   push:
     branches: [main]
     paths:
+      - '.github/scripts/*retention.py'
       - 'VERSION'
       - 'branding/**'
       - 'tests/check_branding.py'
@@ -53,6 +55,8 @@ jobs:
           [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
           echo "STUDIO_VERSION=$version" >> "$GITHUB_ENV"
           echo "TEST_VERSION=${version%.*}.$((10#${version##*.} + 1))" >> "$GITHUB_ENV"
+      - name: Tester la conservation des quatre publications
+        run: python .github/scripts/test_retention.py
       - name: Vérifier le verrouillage du logo
         run: python tests/check_branding.py
       - uses: actions/setup-go@v5
@@ -237,3 +241,7 @@ jobs:
           printf '%s\n' IA-Locale-Studio.exe IA-Locale-Studio-Linux IA-Locale-Studio.apk SHA256SUMS.txt | sort | diff - /tmp/published-assets
           gh release edit "$tag" --draft=false --prerelease=false --latest
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$tag"
+      - name: Vérifier les quatre versions et retirer les publications plus anciennes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/retention.py
