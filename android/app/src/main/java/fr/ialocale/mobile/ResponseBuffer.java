@@ -4,35 +4,50 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.atomic.AtomicReference;
+import java.nio.charset.CharsetDecoder;
 
-/** Bounded, latest-value mailbox shared by inference and the UI thread. */
+/** One producer (JNI), one consumer (main thread). Only unread text is retained. */
 final class ResponseBuffer {
     private static final long MIB = 1024L * 1024L;
-    private final AtomicReference<String> latest = new AtomicReference<>();
+    private final StringBuilder pending=new StringBuilder();
+    private final CharsetDecoder decoder=StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPLACE)
+        .onUnmappableCharacter(CodingErrorAction.REPLACE);
+    private ByteBuffer input=ByteBuffer.allocate(256);
+    private CharBuffer output=CharBuffer.allocate(256);
     private final Runnable signal;
-    private String previous="";
     ResponseBuffer(){this(()->{});}
     ResponseBuffer(Runnable signal){this.signal=signal;}
 
-    // Decode cumulative UTF-8 on the inference worker, never on the UI.
-    public void onSnapshot(byte[] bytes) {
-        CharBuffer result = CharBuffer.allocate(bytes.length);
-        // A token may end in the middle of a UTF-8 sequence. Leave an
-        // incomplete suffix pending until a subsequent cumulative snapshot.
-        StandardCharsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPLACE)
-            .onUnmappableCharacter(CodingErrorAction.REPLACE)
-            .decode(ByteBuffer.wrap(bytes), result, false);
-        result.flip();
-        String text=result.toString();
-        if(text.equals(previous))return;
-        previous=text;
-        latest.set(text);
+    // A native chunk may split a code point. compact() retains up to three
+    // incomplete bytes for the next chunk. The final JNI result is authoritative.
+    public void onChunk(byte[] bytes) {
+        if(input.remaining()<bytes.length){
+            int size=input.position()+bytes.length;
+            ByteBuffer larger=ByteBuffer.allocate(size);
+            input.flip();
+            larger.put(input);
+            input=larger;
+            output=CharBuffer.allocate(size);
+        }
+        input.put(bytes).flip();
+        output.clear();
+        decoder.decode(input,output,false);
+        input.compact();
+        output.flip();
+        if(!output.hasRemaining())return;
+        synchronized(pending){pending.append(output);}
         signal.run();
     }
 
-    String take(){return latest.getAndSet(null);}
+    String take(){
+        synchronized(pending){
+            if(pending.length()==0)return null;
+            String value=pending.toString();
+            pending.setLength(0);
+            return value;
+        }
+    }
 
     static int workerThreads(int processors,boolean powerSave,int thermalStatus){
         return InferencePolicy.choose(InferencePolicy.AUTO,processors,powerSave,thermalStatus).threads;

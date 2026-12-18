@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class MainActivity extends Activity {
     private static final int PICK=40;
     private final ExecutorService worker=Executors.newSingleThreadExecutor(job->new Thread(()->{
-        try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LESS_FAVORABLE+2);}
+        try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);}
         catch(SecurityException ignored){}
         job.run();
     },"Claude-worker"));
@@ -40,7 +40,10 @@ public final class MainActivity extends Activity {
     private TextView liveAnswer;
     private boolean streamShown;
     private final Runnable expireCache = this::releaseModelSoon;
-    private final Runnable streamTick=()->{
+    // Post from the worker straight to the main choreographer. Merge chunks
+    // until the next display frame instead of forcing an extra layout mid-frame.
+    private final android.view.Choreographer frames=android.view.Choreographer.getInstance();
+    private final android.view.Choreographer.FrameCallback streamTick=frameTime->{
         streamScheduled.set(false);
         if(foreground && activeStream!=null && !isDestroyed()){
             lastStreamDelivery=android.os.SystemClock.uptimeMillis();
@@ -53,7 +56,7 @@ public final class MainActivity extends Activity {
     private void signalStream(){
         if(streamAccepting&&foreground&&streamScheduled.compareAndSet(false,true)){
             long delay=InferencePolicy.deliveryDelay(android.os.SystemClock.uptimeMillis(),lastStreamDelivery,streamInterval);
-            ui.postDelayed(streamTick,delay);
+            frames.postFrameCallbackDelayed(streamTick,delay);
         }
     }
     // Metadata requests are independent of inference. Only an explicit
@@ -344,9 +347,12 @@ public final class MainActivity extends Activity {
             .setPositiveButton(regenerate?"Régénérer":"Modifier",(d,i)->apply.run()).show();
     }
 
-    // Only decorate completed replies. Streaming stays plain and selectable.
+    // Keep streaming plain. Enable selection and formatting on completion.
     private void displayReply(TextView answer,String value){
-        answer.setTag(value);
+        displayReply(answer,value,formatReply(value));
+    }
+    private static CharSequence formatReply(String value){
+        if(!value.contains("```")&&!value.contains("#"))return value;
         android.text.SpannableStringBuilder out=new android.text.SpannableStringBuilder();
         boolean codeBlock=false;
         for(String line:value.split("\n",-1)){
@@ -359,7 +365,12 @@ public final class MainActivity extends Activity {
                 out.setSpan(new android.text.style.TypefaceSpan("monospace"),offset,out.length(),33);
             if(title)out.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),offset,out.length(),33);
         }
-        answer.setText(out.length()==0?value:out);
+        return out.length()==0?value:out;
+    }
+
+    private void displayReply(TextView answer,String value,CharSequence formatted){
+        answer.setTag(value);
+        answer.setText(formatted);
         ((LinearLayout)answer.getParent()).getChildAt(1).setVisibility(View.VISIBLE);
     }
 
@@ -482,10 +493,10 @@ public final class MainActivity extends Activity {
 
     private void drainStream(){
         if(activeStream==null || liveAnswer==null || cancelled.get())return;
-        String snapshot=activeStream.take();
-        if(snapshot==null || snapshot.contentEquals(liveAnswer.getText()))return;
+        String chunk=activeStream.take();
+        if(chunk==null)return;
         boolean follow=nearBottom();
-        liveAnswer.setText(snapshot);
+        liveAnswer.append(chunk);
         if(!streamShown){
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
@@ -495,7 +506,7 @@ public final class MainActivity extends Activity {
 
     private void endStream(){
         streamAccepting=false;
-        ui.removeCallbacks(streamTick);
+        frames.removeFrameCallback(streamTick);
         streamScheduled.set(false);
         if(liveAnswer!=null)liveAnswer.setTextIsSelectable(true);
         activeStream=null;
@@ -2354,7 +2365,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop(){
         foreground=false;unregisterUpdateNetwork();
-        ui.removeCallbacks(streamTick);streamScheduled.set(false);
+        frames.removeFrameCallback(streamTick);streamScheduled.set(false);
         clearFollow();
         if(player!=null){player.release();player=null;}
         if(videoPreview!=null&&videoPreview.isPlaying())videoPreview.pause();
@@ -2447,6 +2458,12 @@ public final class MainActivity extends Activity {
         final String cacheKey=selected.getAbsolutePath()+":"+selected.length()+":"+selected.lastModified();
         final ResponseBuffer buffer=creating?null:new ResponseBuffer(this::signalStream);
         ui.removeCallbacks(expireCache);
+        // The submitted prompt stays available for editing. Release the IME
+        // and blinking cursor until the user actually starts the next draft.
+        if(!test&&prompt.hasFocus()){
+            hideKeyboard();
+            prompt.clearFocus();
+        }
         busy=true;cancelled.set(false);resetStop();refresh();
         output.setText("");
         state.setText("Calcul local… (aucune requête Internet)");
@@ -2466,6 +2483,7 @@ public final class MainActivity extends Activity {
             activeStream=buffer;
             liveAnswer=pendingAnswer;
             liveAnswer.setTextIsSelectable(false);
+            liveAnswer.setText("",TextView.BufferType.EDITABLE);
             streamShown=false;
             streamAccepting=true;
             followBottom(true);
@@ -2493,14 +2511,14 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 if(!test)conversations.add(kind,nextThread,q,answer);
+                CharSequence formatted=test?answer:formatReply(answer);
                 runOnUiThread(()->{
                     if(isDestroyed())return;
-                    drainStream();
                     boolean follow=nearBottom();
                     endStream();
                     if(!test){
                         thread=nextThread;
-                        displayReply(pendingAnswer,answer);
+                        displayReply(pendingAnswer,answer,formatted);
                         if(prompt.getText().toString().trim().equals(q))prompt.setText("");
                     }else output.setText(answer);
                     finishJob(test?"Test local réussi.":"Génération terminée · réponse locale.");

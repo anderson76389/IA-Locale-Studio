@@ -824,13 +824,59 @@ function render(j){const follow=atEnd(),readingY=feed.scrollTop;const changed=j.
  if(j.state==='done'){threads[j.kind]=pending.thread||j.id;if(kind===j.kind){$('attachment').value='';transcriptFor(j.kind,[...(turnsByKind.get(j.kind)||[]),{role:'user',content:pending.prompt}],follow);
  if(textMode())turnsByKind.get(j.kind).push({role:'assistant',content:j.text||''})}}pending=null;if(follow)bottom();else feed.scrollTop=readingY;outputs();loadAssistant()}controls()}
 let polling=false;
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!polling){clearTimeout(timer);poll()}});
-async function poll(){if(polling)return;polling=true;try{if(document.hidden)return;
-const previous=job,before=job.state;
-const next=await api('job');
-if(job!==previous)return;
-if(!busy()&&next.id===job.id&&next.state===job.state&&next.continuable===job.continuable)return;
-render(next);if(['comfy-start','comfy-install'].includes(job.kind)){if(busy()||before!==job.state)$('comfy-feedback').textContent=[job.text,job.progress,job.error].filter(Boolean).join(' — ');if((before==='running'||before==='stopping')&&!busy())await refresh()}renderComfySetup()}catch(e){msg(e.message)}finally{polling=false;timer=setTimeout(poll,document.hidden?30000:busy()?800:3500)}}async function start(path,body){try{msg('');const j=await api(path,body);render(j);return j}catch(e){msg(e.message);if(path!=='generate')$('maintenance').textContent=e.message}}
+const streaming=j=>j.state==='running'&&['texte','code'].includes(j.kind)&&!!j.id;
+function schedulePoll(delay){
+ clearTimeout(timer);
+ if(!document.hidden)timer=setTimeout(poll,delay);
+}
+document.addEventListener('visibilitychange',()=>schedulePoll(0));
+
+// The cursor counts UTF-8 bytes, not UTF-16 characters. Keep one text node
+// while streaming and format the authoritative full reply on completion.
+function appendDelta(previous,next){
+ if(next.id!==previous.id||next.from!==previous.streamBytes||next.next<next.from){
+  delete previous.streamBytes;
+  return;
+ }
+ if(!next.delta)return;
+ const follow=atEnd(),target=$('result');
+ if(target.childNodes.length===1&&target.firstChild.nodeType===Node.TEXT_NODE)
+  target.firstChild.appendData(next.delta);
+ else target.append(document.createTextNode(next.delta));
+ previous.streamBytes=next.next;
+ if(follow)bottom();
+}
+async function poll(){
+ if(polling||document.hidden)return;
+ polling=true;
+ let failed=false;
+ try{
+  const previous=job,before=job.state;
+  let path='job';
+  if(streaming(previous)){
+   previous.streamBytes??=new TextEncoder().encode(previous.text||'').length;
+   path+='?stream='+encodeURIComponent(previous.id)+'&from='+previous.streamBytes;
+  }
+  const next=await api(path);
+  if(job!==previous)return;
+  if(streaming(previous)&&typeof next.delta==='string'){
+   appendDelta(previous,next);
+   return;
+  }
+  if(!busy()&&next.id===job.id&&next.state===job.state&&next.continuable===job.continuable)return;
+  render(next);
+  if(['comfy-start','comfy-install'].includes(job.kind)){
+   if(busy()||before!==job.state)$('comfy-feedback').textContent=[job.text,job.progress,job.error].filter(Boolean).join(' — ');
+   if((before==='running'||before==='stopping')&&!busy())await refresh();
+   renderComfySetup();
+  }
+ }catch(e){failed=true;msg(e.message)}
+ finally{
+  polling=false;
+  schedulePoll(failed?1500:streaming(job)?80:busy()?800:3500);
+ }
+}
+async function start(path,body){try{msg('');const j=await api(path,body);render(j);if(streaming(j))schedulePoll(0);return j}catch(e){msg(e.message);if(path!=='generate')$('maintenance').textContent=e.message}}
 $('generate-form').onsubmit=async e=>{e.preventDefault();if(busy()||preparing)return;preparing=true;try{const p=$('prompt').value,q={kind,prompt:p,residency:Number($('residency').value),model:$('models').value,context:Number($('context').value),tokens:Number($('tokens').value),trusted:$('trusted').checked,thread:threads[kind]||''};if(textMode()&&isAssistantCommand(p)){const j=await start('assistant/command',{kind,prompt:p,thread:q.thread});submitted(j,p,q);return}if(textMode()){try{await attachFiles(q)}catch(err){msg(err.message);return}}if(!textMode()){if(kind==='musique'&&$('image-preset-mode').checked&&$('music-style').value)q.prompt=$('music-style').value+' · '+q.prompt;try{q.workflow=await selectedMediaWorkflow(q)}catch(e){msg(e.message);return}}const j=await start('generate',q);submitted(j,p,q)}finally{preparing=false}};$('continue-response').onclick=async()=>{
  if(busy()||preparing||resumeWorking||job.state!=='stopped'||!job.continuable||job.kind!==kind)return;
  if(!confirm('Continuer la réponse avec la demande et le modèle d’origine ? Une nouvelle inférence locale reprend le texte déjà obtenu ; ce n’est pas une restauration exacte du calcul.'))return;
@@ -841,7 +887,7 @@ $('generate-form').onsubmit=async e=>{e.preventDefault();if(busy()||preparing)re
  }finally{resumeWorking=false;preparing=false;controls()}
 };
 $('stop').onclick=async()=>{try{await api('stop',{});msg('Arrêt demandé. Le moteur externe peut encore travailler.')}catch(e){msg(e.message)}};$('refresh').onclick=refresh;$('outputs-refresh').onclick=outputs;async function backupList(){try{const rows=await api('backups');const el=$('backup-list'),old=el.value;el.replaceChildren(new Option('Sélectionner une archive',''));for(const name of rows)el.append(new Option(name,name));if(rows.includes(old))el.value=old;controls()}catch(e){$('maintenance').textContent=e.message}}$('backup-list').onchange=controls;$('restore').onclick=()=>{const name=$('backup-list').value;if(name&&confirm('Restaurer dans un nouveau dossier sans écraser les données ?'))start('restore',{name})};$('settings').onclick=()=>{$('dialog').showModal();backupList();updateVersion();loadAssistant()};$('close').onclick=()=>$('dialog').close();$('diag-refresh').onclick=observer;$('benchmark').onclick=()=>{if(confirm('Lancer un benchmark réel avec un modèle local installé ?'))start('benchmark',{})};$('backup').onclick=()=>{if(confirm('Sauvegarder data/ dans une archive vérifiée ?'))start('backup',{})};$('search-form').onsubmit=async e=>{e.preventDefault();if(!allowNetwork())return;const target=$('library-results'),category=kind;target.textContent='Recherche…';try{const rows=await api('library?'+new URLSearchParams({kind,q:$('search').value}));if(category!==kind)return;networkNotice('Hugging Face joignable.');target.replaceChildren();if(!rows.length)target.textContent='Aucun résultat.';for(const m of rows){if(!/^[\w.-]+\/[\w.-]+$/.test(m.id))continue;const line=document.createElement('div');line.className='entry';const a=document.createElement('a');a.href='https://huggingface.co/'+m.id;a.target='_blank';a.rel='noopener noreferrer';a.textContent=m.id;a.onclick=async e=>{e.preventDefault();if(!allowNetwork())return;const tab=window.open('about:blank','_blank');if(tab)tab.opener=null;try{await api('connectivity');networkNotice('Hugging Face joignable.');if(tab)tab.location.href=a.href;else window.location.assign(a.href)}catch(err){if(tab)tab.close();networkNotice(err.message)}};const s=document.createElement('span');s.className='hint';s.textContent=Number(m.downloads||0).toLocaleString('fr-FR')+' téléchargements';line.dataset.rank=target.childElementCount;line.dataset.downloads=m.downloads||0;line.append(a,s);target.append(line)}refineLibrary()}catch(e){target.textContent='Recherche indisponible : '+e.message;networkNotice(e.message)}};
-const offlineText='Vous êtes hors ligne. Connectez-vous à Internet pour télécharger des modèles. Les modèles déjà installés restent utilisables.';function networkNotice(t){$('network-message').textContent=t;if(t==='Hugging Face joignable.')$('network').textContent='Hugging Face : accessible';else if(navigator.onLine!==false&&/Internet indisponible|service inaccessible|Hugging Face indisponible/.test(t))$('network').textContent='Internet : accès non confirmé'}function updateNetwork(){const offline=navigator.onLine===false;$('network').textContent=offline?'Hors ligne':'Internet : non vérifié';$('network').dataset.offline=String(offline);if(offline)networkNotice(offlineText);else networkNotice('Connexion réseau détectée. L’accès Internet sera vérifié à la demande.')}function allowNetwork(){if(navigator.onLine===false){updateNetwork();return false}return true}window.addEventListener('online',updateNetwork);window.addEventListener('offline',updateNetwork);$('pull-form').onsubmit=async e=>{e.preventDefault();if(!allowNetwork()||busy())return;const model=$('pull-model').value.trim();if(!model)return;if(!confirm('Télécharger '+model+' via Ollama ? Le modèle peut occuper plusieurs Go.'))return;networkNotice('Vérification du registre Ollama…');const j=await start('pull',{model});if(!j)networkNotice($('feedback').textContent)};updateNetwork();(async()=>{controls();try{token=(await api('session')).token;selectKind('texte');await Promise.all([refresh(),outputs(),updateVersion(),loadAssistant()]);observer();poll();autoCheck();setInterval(()=>{if(!document.hidden){refresh();observer()}},20000)}catch(e){msg('Démarrage impossible : '+e.message)}})();
+const offlineText='Vous êtes hors ligne. Connectez-vous à Internet pour télécharger des modèles. Les modèles déjà installés restent utilisables.';function networkNotice(t){$('network-message').textContent=t;if(t==='Hugging Face joignable.')$('network').textContent='Hugging Face : accessible';else if(navigator.onLine!==false&&/Internet indisponible|service inaccessible|Hugging Face indisponible/.test(t))$('network').textContent='Internet : accès non confirmé'}function updateNetwork(){const offline=navigator.onLine===false;$('network').textContent=offline?'Hors ligne':'Internet : non vérifié';$('network').dataset.offline=String(offline);if(offline)networkNotice(offlineText);else networkNotice('Connexion réseau détectée. L’accès Internet sera vérifié à la demande.')}function allowNetwork(){if(navigator.onLine===false){updateNetwork();return false}return true}window.addEventListener('online',updateNetwork);window.addEventListener('offline',updateNetwork);$('pull-form').onsubmit=async e=>{e.preventDefault();if(!allowNetwork()||busy())return;const model=$('pull-model').value.trim();if(!model)return;if(!confirm('Télécharger '+model+' via Ollama ? Le modèle peut occuper plusieurs Go.'))return;networkNotice('Vérification du registre Ollama…');const j=await start('pull',{model});if(!j)networkNotice($('feedback').textContent)};updateNetwork();(async()=>{controls();try{token=(await api('session')).token;selectKind('texte');await Promise.all([refresh(),outputs(),updateVersion(),loadAssistant()]);observer();poll();autoCheck();setInterval(()=>{if(!document.hidden){if(!busy())refresh();observer()}},20000)}catch(e){msg('Démarrage impossible : '+e.message)}})();
 
 let loadingCheckpoints=false,comfyPlanning=false,comfyGPUChosen=false;
 function renderComfySetup(){

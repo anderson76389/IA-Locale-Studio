@@ -112,13 +112,13 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     if(!greedy) throw std::runtime_error("Echantillonneur non disponible");
     llama_sampler_chain_add(sampler.get(),greedy);
     std::string out;
-    jmethodID on_snapshot=nullptr;
+    jmethodID on_chunk=nullptr;
     if(listener){
       jclass cls=env->GetObjectClass(listener);
       if(!cls)return nullptr;
-      on_snapshot=env->GetMethodID(cls,"onSnapshot","([B)V");
+      on_chunk=env->GetMethodID(cls,"onChunk","([B)V");
       env->DeleteLocalRef(cls);
-      if(!on_snapshot)return nullptr;
+      if(!on_chunk)return nullptr;
     }
     bool sent=false;
     size_t sent_bytes=0;
@@ -135,11 +135,13 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       // Send the first snapshot immediately. Coalesce subsequent changes
       // according to the policy to reduce allocations and UI layout passes.
       auto now=std::chrono::steady_clock::now();
-      if(on_snapshot && out.size()>sent_bytes && (!sent || now-last>=std::chrono::milliseconds(std::clamp((int)snapshot_ms,120,350)))){
-        jbyteArray snapshot=env->NewByteArray((jsize)out.size());
+      if(on_chunk && out.size()>sent_bytes && (!sent || now-last>=std::chrono::milliseconds(std::clamp((int)snapshot_ms,120,350)))){
+        // Do not copy the growing prefix over JNI for each update.
+        const auto count=static_cast<jsize>(out.size()-sent_bytes);
+        jbyteArray snapshot=env->NewByteArray(count);
         if(!snapshot)return nullptr;
-        env->SetByteArrayRegion(snapshot,0,(jsize)out.size(),reinterpret_cast<const jbyte*>(out.data()));
-        if(!env->ExceptionCheck())env->CallVoidMethod(listener,on_snapshot,snapshot);
+        env->SetByteArrayRegion(snapshot,0,count,reinterpret_cast<const jbyte*>(out.data()+sent_bytes));
+        if(!env->ExceptionCheck())env->CallVoidMethod(listener,on_chunk,snapshot);
         env->DeleteLocalRef(snapshot);
         if(env->ExceptionCheck())return nullptr;
         if(!sent){

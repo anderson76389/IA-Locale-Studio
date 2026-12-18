@@ -72,6 +72,7 @@ type Studio struct {
 	root, token, ollama, comfy string
 	mu                         sync.Mutex
 	job                        Job
+	streamWait                 chan struct{}
 	cancel                     context.CancelFunc
 	continuation               *chatContinuation
 	c                          *http.Client
@@ -134,7 +135,12 @@ func (s *Studio) snapshot() Job {
 	j.Files = append([]string(nil), j.Files...)
 	return j
 }
-func (s *Studio) change(f func(*Job)) { s.mu.Lock(); defer s.mu.Unlock(); f(&s.job) }
+func (s *Studio) change(f func(*Job)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f(&s.job)
+	s.wakeStreamLocked()
+}
 func (s *Studio) active() bool        { return s.job.State == "running" || s.job.State == "stopping" }
 func (s *Studio) start(kind string, task func(context.Context, string) error) (Job, error) {
 	s.mu.Lock()
@@ -284,8 +290,11 @@ func (s *Studio) chatWithPrefix(ctx context.Context, job string, q Request,prefi
 		if b.Len()+len(x.Message.Content) > 4<<20 {
 			return errors.New("Réponse supérieure à 4 Mio")
 		}
-		b.WriteString(x.Message.Content)
-		s.change(func(j *Job) { j.Text += x.Message.Content })
+		if x.Message.Content != "" {
+			b.WriteString(x.Message.Content)
+			// Builder.String exposes an immutable prefix without copying it.
+			s.change(func(j *Job) { j.Text = b.String() })
+		}
 		if x.Done {
 			done = true
 			if x.EvalDuration > 0 {
@@ -658,7 +667,7 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/observer":
 		writeJSON(w, 200, s.observer())
 	case "GET /api/job":
-		writeJSON(w, 200, s.snapshot())
+		s.serveJob(w, r)
 	case "POST /api/generate":
 		var q Request
 		if e := decode(w, r, &q); e != nil {
@@ -693,6 +702,7 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		if s.active() && s.cancel != nil && (s.job.Kind == "texte" || s.job.Kind == "code" || s.job.Kind == "image" || s.job.Kind == "video" || s.job.Kind == "musique" || s.job.Kind == "pull" || s.job.Kind == "engine-install" || s.job.Kind == "comfy-install") {
 			s.job.State = "stopping"
+			s.wakeStreamLocked()
 			s.cancel()
 			s.mu.Unlock()
 			writeJSON(w, 200, map[string]bool{"requested": true})

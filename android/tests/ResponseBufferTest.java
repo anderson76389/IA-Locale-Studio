@@ -8,17 +8,47 @@ public final class ResponseBufferTest {
         if(!java.util.Objects.equals(expected,actual))
             throw new AssertionError("Expected "+expected+"; got "+actual);
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws InterruptedException {
         ResponseBuffer b=new ResponseBuffer();
         equal(null,b.take());
         byte[] full="Salut é 🌸".getBytes(StandardCharsets.UTF_8);
-        b.onSnapshot(Arrays.copyOf(full,full.length-1));
+        b.onChunk(Arrays.copyOf(full,full.length-1));
         equal("Salut é ",b.take());
-        b.onSnapshot(full);
-        equal("Salut é 🌸",b.take());
+        b.onChunk(Arrays.copyOfRange(full,full.length-1,full.length));
+        equal("🌸",b.take());
         equal(null,b.take());
-        b.onSnapshot(new byte[]{65});b.onSnapshot(new byte[]{65,66});
+        b.onChunk(new byte[]{65});b.onChunk(new byte[]{66});
         equal("AB",b.take());
+        for(int split=0;split<=full.length;split++){
+            b.onChunk(Arrays.copyOf(full,split));
+            b.onChunk(Arrays.copyOfRange(full,split,full.length));
+            equal("Salut é 🌸",b.take());
+        }
+        String longText="🙂é test ".repeat(1200);
+        byte[] all=longText.getBytes(StandardCharsets.UTF_8);
+        b.onChunk(Arrays.copyOf(all,1));
+        b.onChunk(Arrays.copyOfRange(all,1,all.length));
+        equal(longText,b.take());
+        for(byte v:all)b.onChunk(new byte[]{v});
+        equal(longText,b.take());
+        equal(null,b.take());
+        b.onChunk(new byte[]{(byte)0xff,65,65});
+        equal("�AA",b.take());
+        ResponseBuffer shared=new ResponseBuffer();
+        Thread producer=new Thread(()->{
+            for(byte v:all)shared.onChunk(new byte[]{v});
+        });
+        StringBuilder received=new StringBuilder();
+        producer.start();
+        while(producer.isAlive()){
+            String part=shared.take();
+            if(part!=null)received.append(part);
+            else Thread.yield();
+        }
+        producer.join();
+        String tail=shared.take();
+        if(tail!=null)received.append(tail);
+        equal(longText,received.toString());
         long m=1024L*1024L;
         equal(true,ResponseBuffer.shouldCache(100*m,1400*m,false,false));
         equal(false,ResponseBuffer.shouldCache(100*m,1200*m,false,false));
@@ -28,14 +58,14 @@ public final class ResponseBufferTest {
         equal(false,ResponseBuffer.shouldCache(0,8192*m,false,false));
         java.util.concurrent.atomic.AtomicInteger signals=new java.util.concurrent.atomic.AtomicInteger();
         ResponseBuffer notified=new ResponseBuffer(signals::incrementAndGet);
-        notified.onSnapshot(new byte[]{65});
-        notified.onSnapshot(new byte[]{65});
-        notified.onSnapshot(new byte[]{65,66});
+        notified.onChunk(new byte[]{65});
+        notified.onChunk(new byte[0]);
+        notified.onChunk(new byte[]{66});
         equal(2,signals.get());
         equal("AB",notified.take());
         equal(1,ResponseBuffer.workerThreads(1,false,0));
         equal(1,ResponseBuffer.workerThreads(2,false,0));
-        equal(3,ResponseBuffer.workerThreads(4,false,0));
+        equal(2,ResponseBuffer.workerThreads(4,false,0));
         equal(3,ResponseBuffer.workerThreads(8,false,0));
         equal(2,ResponseBuffer.workerThreads(8,true,0));
         equal(2,ResponseBuffer.workerThreads(8,false,2));
