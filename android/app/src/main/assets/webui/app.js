@@ -38,8 +38,27 @@ const ideas={
  Vidéo:['Crée une scène animée','Un soleil qui se lève','Des nuages en mouvement'],
  Musique:['Compose une mélodie','Piano et cordes','Jazz instrumental']
 };
+const paths={
+ Modifier:'M4 20l1-5L17 3l4 4L9 19z M14 6l4 4',
+ Copier:'M9 8h10q2 0 2 2v9q0 2-2 2H10q-2 0-2-2V10q0-2 1-2z M4 16q-1 0-1-2V5q0-2 2-2h10q1 0 1 1',
+ Régénérer:'M20 5v6h-6 M20 11a8 8 0 1 0-1 5',
+ Réglages:'M3 7h3m5 0h10M3 17h10m5 0h3 M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+ Arrêter:'M6 6h12v12H6z',
+ 'Nouvelle discussion':'M11 4H6Q3 4 3 7v11q0 3 3 3h11q3 0 3-3v-5M9 15l1-4 8-8 3 3-8 8z',
+ Copié:'M4 12l5 5L20 6'
+};
+function icon(button,label){
+ const ns='http://www.w3.org/2000/svg';
+ const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+ path.setAttribute('d',paths[label]);svg.append(path);
+ button.title=label;button.setAttribute('aria-label',label);button.replaceChildren(svg);
+}
+for(const button of [$('fresh'),$('stop'),$('preferences').querySelector('summary')])icon(button,button.textContent);
 function action(text,fn){
- const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b
+ const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;
+ if(Object.hasOwn(paths,text))icon(b,text);
+ return b
 }
 function edit(q){
  if(working||($('prompt').value&&!confirm('Remplacer le brouillon ?')))return;
@@ -67,7 +86,7 @@ function draw(preserve=false){
   actions.append(action('Modifier',()=>edit(turn.q)));
   if(turn.a)actions.append(action('Copier',async e=>{
    const button=e.currentTarget;
-   try{await navigator.clipboard.writeText(turn.a);button.textContent='Copié'}
+   try{await navigator.clipboard.writeText(turn.a);icon(button,'Copié');setTimeout(()=>icon(button,'Copier'),1600)}
    catch{window.getSelection().selectAllChildren(a);$('status').textContent='Réponse sélectionnée. Utilisez Copier.'}
   }));
   if((kind==='Texte'||kind==='Code')&&!turn.q.startsWith('/'))actions.append(action('Régénérer',async()=>{

@@ -18,19 +18,19 @@ import android.widget.TextView;
 
 /** Independent native implementation of a compact, tonal chat interface. */
 final class MobileChrome {
-    static int BACKGROUND=0xff121417,SURFACE=0xff191c22,CONTAINER=0xff22262e,
-        CONTAINER_HIGH=0xff2b303a,TEXT=0xffe6e5ec,MUTED=0xffaeb2c0,
+    static int BACKGROUND=0xff212123,SURFACE=0xff303033,CONTAINER=0xff38383b,
+        CONTAINER_HIGH=0xff424245,TEXT=0xfff5f5f6,MUTED=0xffbcbcc2,
         PRIMARY=0xffc7b9f4,ON_PRIMARY=0xff2c2342,SELECTED=0xff39334b;
     static boolean light;
     static void applyTheme(String theme){
         light="light".equals(theme);
         boolean oled="oled".equals(theme);
-        BACKGROUND=light?0xfff8f7fb:oled?0xff000000:0xff121417;
-        SURFACE=light?0xffefedf5:oled?0xff0b0b0f:0xff191c22;
-        CONTAINER=light?0xffe9e6f0:oled?0xff121217:0xff22262e;
-        CONTAINER_HIGH=light?0xffded9e9:oled?0xff1d1b24:0xff2b303a;
-        TEXT=light?0xff24212c:0xffe6e5ec;
-        MUTED=light?0xff605a6b:0xffaeb2c0;
+        BACKGROUND=light?0xfff8f7fb:oled?0xff000000:0xff212123;
+        SURFACE=light?0xffefedf5:oled?0xff0b0b0f:0xff303033;
+        CONTAINER=light?0xffe9e6f0:oled?0xff121217:0xff38383b;
+        CONTAINER_HIGH=light?0xffded9e9:oled?0xff1d1b24:0xff424245;
+        TEXT=light?0xff24212c:0xfff5f5f6;
+        MUTED=light?0xff605a6b:0xffbcbcc2;
         PRIMARY=light?0xff60468e:0xffc7b9f4;
         ON_PRIMARY=light?0xffffffff:0xff2c2342;
         SELECTED=light?0xffe0d6f4:oled?0xff272035:0xff39334b;
@@ -61,8 +61,11 @@ final class MobileChrome {
         Button b=new Button(c);configure(b,CONTAINER,TEXT,24);b.setText(label);b.setOnClickListener(listener);return b;
     }
     static Button icon(Context c,String glyph,String description,boolean primary,View.OnClickListener listener){
-        Button b=new Icon(c,glyph,primary?ON_PRIMARY:TEXT);
-        configure(b,primary?PRIMARY:Color.TRANSPARENT,primary?ON_PRIMARY:TEXT,26);
+        boolean inverse="send".equals(glyph)||"stop".equals(glyph);
+        int ink=inverse?BACKGROUND:primary?ON_PRIMARY:TEXT;
+        Button b=new Icon(c,glyph,ink);
+        configure(b,inverse?TEXT:primary?PRIMARY:Color.TRANSPARENT,ink,26);
+        b.setTooltipText(description);
         b.setPadding(0,0,0,0);
         b.setContentDescription(description);
         b.setOnClickListener(listener);return b;
@@ -140,7 +143,13 @@ final class MobileChrome {
             p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setStyle(Paint.Style.STROKE);
             switch(glyph){
                 case "menu":
-                    line(canvas,4,6,20,6);line(canvas,4,12,17,12);line(canvas,4,18,20,18);break;
+                    line(canvas,3,8,21,8);line(canvas,3,16,15,16);break;
+                case "compose":
+                    poly(canvas,11,4,5,4,3,6,3,19,5,21,18,21,20,19,20,13);
+                    poly(canvas,9,15,10,11,18,3,21,6,13,14,9,15);break;
+                case "edit":
+                    poly(canvas,4,20,5,15,17,3,21,7,9,19,4,20);
+                    line(canvas,14,6,18,10);break;
                 case "plus":
                     line(canvas,12,5,12,19);line(canvas,5,12,19,12);break;
                 case "back":

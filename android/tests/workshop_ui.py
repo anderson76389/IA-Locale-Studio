@@ -141,6 +141,14 @@ first=wait_visible("Claude","Historique","Nouvelle discussion","Choisir un modè
 require_visible(first,"Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
 capture("00-demarrage")
 print("PASS: cold launch and all native chat controls visible",flush=True)
+tap(first["Claude"])
+modes=wait_visible("Changer d’atelier","Texte","Code","Image","Vidéo","Musique")
+capture("00-ateliers")
+tap(modes["Code"])
+tap(wait_visible("Claude","Code","Qu'allons-nous coder ?")["Claude"])
+tap(wait_visible("Changer d’atelier","Texte")["Texte"])
+first=wait_visible("Historique","Texte","Comment puis-je t’aider ?","Organiser une semaine")
+print("PASS: direct workshop picker and contextual suggestions",flush=True)
 # Only actual offers occupy the home screen. The current build is
 # newer than the last published release during CI.
 assert "Vérifier les mises à jour" not in first,first

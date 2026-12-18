@@ -104,7 +104,7 @@ public final class MainActivity extends Activity {
     private long oldestMessage=Long.MAX_VALUE,conversationRevision;
     private boolean loadingConversation;
     private TextView brand, conversationTitle, welcomeTitle, welcomeDetail;
-    private Button suggestion;
+    private Button suggestion,alternative;
     private LinearLayout emptyState;
     private FrameLayout activitySurface;
     private SwipeNavigation.Surface chatSurface,drawer;
@@ -380,10 +380,8 @@ public final class MainActivity extends Activity {
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Claude",answer.getTag().toString()));
             if(android.os.Build.VERSION.SDK_INT<33)Toast.makeText(this,"Réponse copiée",Toast.LENGTH_SHORT).show();
         }),new LinearLayout.LayoutParams(dp(48),dp(48)));
-        Button edit=button("Modifier",v->composeAgain(question,false));
-        MobileChrome.configure(edit,Color.TRANSPARENT,MobileChrome.MUTED,18);
-        edit.setTextSize(13);
-        tools.addView(edit,new LinearLayout.LayoutParams(-2,dp(48)));
+        tools.addView(MobileChrome.icon(this,"edit","Modifier",false,v->composeAgain(question,false)),
+                new LinearLayout.LayoutParams(dp(48),dp(48)));
         if(!personal.handles(question))
             tools.addView(MobileChrome.icon(this,"refresh","Régénérer",false,v->composeAgain(question,true)),
                     new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -836,17 +834,17 @@ public final class MainActivity extends Activity {
         header.addView(historyButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         brand = label(getString(R.string.app_name), 16);
         brand.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        Drawable emblem = getDrawable(R.drawable.studio_icon);
-        emblem.setBounds(0,0,dp(24),dp(24));
-        brand.setCompoundDrawablesRelative(emblem, null, null, null);
-        brand.setSingleLine(true);
-        brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        brand.setCompoundDrawablePadding(dp(4));
-        brand.setGravity(android.view.Gravity.CENTER);
         LinearLayout identity = column();
         identity.setGravity(android.view.Gravity.CENTER);
-        brand.setPadding(0,dp(2),0,0);
-        identity.addView(brand, new LinearLayout.LayoutParams(-2,-2));
+        identity.setOnClickListener(v->showWorkshops());
+        identity.setTooltipText("Changer d’atelier");
+        LinearLayout heading=new LinearLayout(this);
+        heading.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        heading.addView(brand);
+        View arrow=MobileChrome.ornament(this,"chevron",MobileChrome.MUTED,Color.TRANSPARENT);
+        arrow.setRotation(90);
+        heading.addView(arrow,new LinearLayout.LayoutParams(dp(24),dp(24)));
+        identity.addView(heading,new LinearLayout.LayoutParams(-2,-2));
         conversationTitle = label("Texte",12);
         conversationTitle.setTextColor(MobileChrome.MUTED);
         conversationTitle.setPadding(dp(6),0,dp(6),dp(3));
@@ -855,7 +853,7 @@ public final class MainActivity extends Activity {
         conversationTitle.setGravity(android.view.Gravity.CENTER);
         identity.addView(conversationTitle,new LinearLayout.LayoutParams(-1,-2));
         header.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
-        Button fresh=MobileChrome.icon(this,"plus","Nouvelle discussion",false,v->{
+        Button fresh=MobileChrome.icon(this,"compose","Nouvelle discussion",false,v->{
             if (busy) return;
             newConversation();
         });
@@ -864,7 +862,6 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams headerParams=new LinearLayout.LayoutParams(-1,dp(56));
         headerParams.setMargins(dp(4),0,dp(4),0);screen.addView(header,headerParams);
         header.setPadding(dp(4),0,dp(4),0);
-        header.setBackground(MobileChrome.round(this,30,MobileChrome.SURFACE));
         installedVersion=ReleaseUpdate.current(this);
         updateBanner=new UpdateBanner(this,this::bannerAction,this::dismissUpdateBanner);
         LinearLayout.LayoutParams bannerParams=new LinearLayout.LayoutParams(-1,-2);
@@ -873,8 +870,8 @@ public final class MainActivity extends Activity {
         modelLabel = label("", 14);
         modelLabel.setGravity(android.view.Gravity.CENTER);
         modelLabel.setMinHeight(dp(48));
-        modelLabel.setTextColor(MobileChrome.PRIMARY);
-        modelLabel.setBackground(MobileChrome.ripple(this,MobileChrome.CONTAINER_HIGH,24));
+        modelLabel.setTextColor(MobileChrome.TEXT);
+        modelLabel.setBackground(MobileChrome.ripple(this,Color.TRANSPARENT,24));
         modelLabel.setPadding(dp(10),0,dp(10),0);
         modelLabel.setOnClickListener(v -> showModelMenu());
         modelLabel.setFocusable(true);
@@ -977,7 +974,7 @@ public final class MainActivity extends Activity {
         root.addView(output);
         pick=button("Importer un modèle GGUF",v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         download = button("Bibliothèque Hugging Face", v -> showCatalog());
-        attachmentButton=MobileChrome.icon(this,"add-file","Joindre un document, une image ou un audio",false,v->showAttachmentMenu());
+        attachmentButton=MobileChrome.icon(this,"plus","Joindre un document, une image ou un audio",false,v->showAttachmentMenu());
         MobileChrome.configure(attachmentButton,MobileChrome.CONTAINER_HIGH,MobileChrome.TEXT,24);
         attachmentButton.setPadding(0,0,0,0);
         speechAction = button("Modèle de transcription Vosk", v->{
@@ -1019,8 +1016,8 @@ public final class MainActivity extends Activity {
             public void afterTextChanged(android.text.Editable e){}
         });
         actions.addView(run, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        stop = button("Arrêter", v -> {pauseModel.set(false);cancelled.set(true);if(nativeReady)stopNative();state.setText("Arrêt demandé…");});
-        actions.addView(stop);
+        stop = MobileChrome.icon(this,"stop","Arrêter",true, v -> {pauseModel.set(false);cancelled.set(true);if(nativeReady)stopNative();state.setText("Arrêt demandé…");});
+        actions.addView(stop,new LinearLayout.LayoutParams(dp(48),dp(48)));
         pauseTransfer=button("Pause",v->{
             pauseModel.set(true);
             pauseTransfer.setEnabled(false);
@@ -1377,17 +1374,31 @@ public final class MainActivity extends Activity {
         });
         row(inputs,"copy","Coller du texte","Ajouter le contenu du presse-papiers",()->{dialog.dismiss();pasteAttachment();});
         personalNote(list,"Photos : extraction locale du texte. Fichiers : texte, JSON et XML. L’audio nécessite un modèle vocal installé.");
-        LinearLayout modes=group(list,"Ateliers");
-        String[] icons={"chat","browser","photo","video","music"};
-        for(int i=0;i<SwipeNavigation.WORKSHOPS.length;i++){
-            String name=SwipeNavigation.WORKSHOPS[i];
-            row(modes,icons[i],name,name.equals(workshop)?"Atelier actuel":"Ouvrir cet atelier",()->{dialog.dismiss();select(name);});
-        }
+        workshopRows(list,dialog);
         LinearLayout models=group(list,"Modèles");
         row(models,"search","Bibliothèque Hugging Face","Découvrir un modèle local",()->{dialog.dismiss();showCatalog();});
         dialog.show();
         dialog.getWindow().setLayout(-1,Math.min(dp(690),getResources().getDisplayMetrics().heightPixels-dp(60)));
     }
+    private void showWorkshops(){
+        if(busy||loadingConversation)return;
+        LinearLayout list=column();
+        android.app.Dialog dialog=page("Changer d’atelier",true,list);
+        workshopRows(list,dialog);
+        dialog.show();
+        dialog.getWindow().setLayout(-1,Math.min(dp(520),getResources().getDisplayMetrics().heightPixels-dp(60)));
+    }
+
+    private void workshopRows(LinearLayout list,android.app.Dialog dialog){
+        String[] descriptions={"Écrire et résumer","Programmer et déboguer","Illustrer une idée","Animer une scène","Composer une mélodie"};
+        LinearLayout modes=group(list,"Ateliers");
+        String[] icons={"chat","browser","photo","video","music"};
+        for(int i=0;i<SwipeNavigation.WORKSHOPS.length;i++){
+            String name=SwipeNavigation.WORKSHOPS[i];
+            row(modes,icons[i],name,name.equals(workshop)?"Atelier actuel":descriptions[i],()->{dialog.dismiss();select(name);});
+        }
+    }
+
     private void chooseAttachment(String type,String[] types,boolean photos){
         if(busy||loadingConversation)return;
         if(photos&&android.os.Build.VERSION.SDK_INT>=33){
@@ -2166,6 +2177,18 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,dp(48));
         params.topMargin=dp(12);
         emptyState.addView(suggestion,params);
+        alternative=button("",v->{
+            String[] prompts={"Aide-moi à organiser ma semaine. Demande-moi mes priorités.",
+                "Explique-moi pas à pas ce code : ","Un portrait au fusain sur papier crème, lumière douce.",
+                "Un travelling lent au milieu des arbres, brume légère et lumière dorée.",
+                "Un rythme de jazz feutré avec basse et batterie."};
+            composeAgain(prompts[SwipeNavigation.index(workshop)],false);
+        });
+        MobileChrome.configure(alternative,MobileChrome.SURFACE,MobileChrome.TEXT,24);
+        alternative.setTextSize(14);
+        LinearLayout.LayoutParams next=new LinearLayout.LayoutParams(-2,dp(48));
+        next.topMargin=dp(8);
+        emptyState.addView(alternative,next);
         return emptyState;
     }
 
@@ -2185,7 +2208,9 @@ public final class MainActivity extends Activity {
         welcomeTitle.setText(heading);
         if(suggestion!=null){
             String[] examples={"Rédiger un e-mail","Écrire une fonction","Imaginer un paysage","Animer une scène","Composer au piano"};
+            String[] more={"Organiser une semaine","Expliquer du code","Dessiner un portrait","Filmer une forêt","Créer un rythme"};
             suggestion.setText(examples[SwipeNavigation.index(workshop)]);
+            alternative.setText(more[SwipeNavigation.index(workshop)]);
         }
         welcomeDetail.setText(model==null?"Choisis un modèle dans la barre du bas":"");
     }
