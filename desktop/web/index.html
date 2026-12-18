@@ -39,7 +39,7 @@
       <div class="writer">
         <textarea id="prompt" aria-label="Votre demande" aria-keyshortcuts="Control+Enter Meta+Enter" rows="2" required placeholder="Écris un message…"></textarea>
         <div class="tools"><details id="attachments"><summary title="Joindre des fichiers" aria-label="Joindre des fichiers"><span id="attachment-count"></span></summary><label for="attachment">Joindre des images, des documents ou de l’audio</label><input id="attachment" type="file" multiple><button id="remove-files" type="button" hidden>Retirer les fichiers</button><p class="hint">Images JPEG, PNG ou WebP avec un modèle vision (2 Mio au total). Texte, code, Word (.docx), PowerPoint (.pptx), PDF avec pdftotext. Audio ou piste son de vidéo avec FFmpeg, whisper-cli et IA_WHISPER_MODEL (10 premières minutes).</p></details><details id="code-pad" hidden>
-<summary>Éditeur</summary>
+<summary title="Éditeur" aria-label="Éditeur">Éditeur</summary>
 <label for="source-files">Ouvrir des fichiers texte du projet</label>
 <input id="source-files" type="file" multiple>
 <textarea id="source-code" rows="9" spellcheck="false" aria-label="Code à examiner" placeholder="Collez votre code ou ouvrez les fichiers à examiner…"></textarea>

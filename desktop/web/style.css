@@ -550,6 +550,8 @@ header .brand img{width:30px;height:30px}
  #text-settings:has(details[open]){order:-1;flex-basis:100%}
  #models{max-width:100%;width:100%;min-width:0;padding-inline:4px}
  #text-settings>.line{flex-wrap:nowrap}
+ #text-settings:has(details[open])>.line{flex:1 0 100%}
+ #code-pad:not([open]) summary{font-size:0;gap:0}
  .tools summary,#refresh{padding:7px;min-width:36px}
  #clear,#offline-test,#library-open{font-size:0;gap:0;width:40px;padding:0}
  .chat-tools svg{width:20px}

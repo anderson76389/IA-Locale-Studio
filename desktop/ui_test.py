@@ -210,6 +210,14 @@ def run():
                     for k in ['texte','code','image','video','musique']:
                         page.locator('button[data-kind='+k+']').click();assert page.locator('button.selected').get_attribute('data-kind')==k
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),(w,h,k)
+                        if k in ('texte','code'):
+                            page.click('#text-settings summary')
+                            expect(page.locator('#context')).to_be_visible()
+                            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),(w,h,k,'settings')
+                            refresh=page.locator('#refresh').bounding_box()
+                            assert refresh and refresh['x']+refresh['width']<=w,(w,h,k,refresh)
+                            page.keyboard.press('Escape')
+                            expect(page.locator('#context')).to_be_hidden()
                         assert page.locator('#media-settings').is_visible()==(k in ['image','video','musique'])
                     page.evaluate('scrollTo(0, document.body.scrollHeight)')
                     bar = tab_bar.bounding_box()
