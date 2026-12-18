@@ -52,6 +52,11 @@ def record_phase(name):
             "janky_frames":int(jank.group(1)) if jank else None,
             "janky_percent":float(jank.group(2)) if jank else None,
             "pss_kib":int(pss.group(1)) if pss else None}
+    for key,label in (("p95_ms","95th percentile"),("p99_ms","99th percentile"),
+                      ("slow_ui","Number Slow UI thread"),("slow_draw","Number Slow issue draw commands"),
+                      ("high_input_latency","Number High input latency")):
+        metric=re.search(r"^"+re.escape(label)+r":\s*(\d+)",gfx,re.MULTILINE)
+        result[key]=int(metric.group(1)) if metric else None
     if result["frames"] is not None and result["janky_frames"] is not None:
         assert 0<=result["janky_frames"]<=result["frames"], result
     measurements[name]=result

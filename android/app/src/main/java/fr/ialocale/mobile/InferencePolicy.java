@@ -23,14 +23,14 @@ final class InferencePolicy {
     }
     static InferencePolicy choose(String mode,int processors,boolean powerSave,int thermal){
         mode=normalize(mode);
-        // Keep at least one logical CPU free on multi-core devices; the
-        // operating system remains responsible for actual core placement.
-        int spare=Math.max(1,processors-1);
+        // Leave headroom for both UI and RenderThread on quad cores and
+        // larger devices. These are limits, not CPU-affinity assignments.
+        int spare=Math.max(1,processors-(processors>=4?2:1));
         if(thermal>=3)return new InferencePolicy(1,128,0,350,0);
         if(powerSave||thermal>=2||ECO.equals(mode))
             return new InferencePolicy(Math.min(2,spare),128,0,250,0);
         if(FAST.equals(mode))
-            return new InferencePolicy(Math.min(4,spare),256,10,120,30000);
+            return new InferencePolicy(Math.min(4,spare),256,0,120,30000);
         return new InferencePolicy(Math.min(3,spare),256,0,180,15000);
     }
     boolean allowCache(long fileBytes,long availableBytes,boolean lowRam,boolean lowMemory,boolean foreground,boolean media){

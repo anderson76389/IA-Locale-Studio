@@ -6,6 +6,8 @@ class Engine(http.server.BaseHTTPRequestHandler):
     submitted=[]
     resident=True
     memory_releases=[]
+    next_part=threading.Event()
+    last_part=threading.Event()
     continuation_event=threading.Event()
     continuation_calls=0
     def log_message(self,*args): pass
@@ -40,7 +42,12 @@ class Engine(http.server.BaseHTTPRequestHandler):
             messages=data.get('messages',[])
             last=messages[-1].get('content','') if messages else ''
             self.send_response(200);self.end_headers()
-            if last=='Test reprise interrompue':
+            if last=='Test flux progressif':
+                for part,event in [('é🙂',Engine.next_part),(' <img src=x>',Engine.last_part),(' fin',None)]:
+                    self.wfile.write((json.dumps({'message':{'content':part},'done':event is None})+'\n').encode())
+                    self.wfile.flush()
+                    if event:assert event.wait(timeout=15)
+            elif last=='Test reprise interrompue':
                 Engine.continuation_calls+=1
                 self.wfile.write(b'{"message":{"content":"Debut"},"done":false}\n');self.wfile.flush()
                 Engine.continuation_event.wait(timeout=20)
@@ -92,7 +99,7 @@ def mobile_browser(browser):
             route.abort()
     tab.route('**/*',serve)
     tab.goto('http://localhost/#'+'a'*64)
-    expect(tab.locator('#model')).to_contain_text('local')
+    expect(tab.locator('#model')).to_have_text('Modèle : local')
     assert '#' not in tab.url
     tab.click('#preferences summary')
     tab.select_option('#reading','large')
@@ -101,7 +108,7 @@ def mobile_browser(browser):
     tab.reload()
     expect(tab.locator('html')).to_have_attribute('data-reading','large')
     expect(tab.locator('html')).to_have_attribute('data-still','true')
-    expect(tab.locator('#model')).to_contain_text('local')
+    expect(tab.locator('#model')).to_have_text('Modèle : local')
     tab.fill('#prompt','Brouillon privé')
     for w,h in [(360,780),(810,780),(780,360),(360,780)]:
         tab.set_viewport_size({'width':w,'height':h})
@@ -422,6 +429,19 @@ def run():
                 expect(page.locator('#result img')).to_have_count(0)
                 print('PASS recherche, épinglage, conversations isolées, dépôt et rendu de code')
                 page.locator('#clear').click()
+                page.fill('#prompt','Test flux progressif')
+                page.click('#generate')
+                expect(page.locator('#result')).to_have_text('é🙂')
+                first_node=page.evaluate_handle("document.querySelector('#result').firstChild")
+                Engine.next_part.set()
+                expect(page.locator('#result')).to_have_text('é🙂 <img src=x>')
+                assert page.evaluate("node=>node===document.querySelector('#result').firstChild",first_node)
+                expect(page.locator('#result img')).to_have_count(0)
+                Engine.last_part.set()
+                expect(page.locator('#state')).to_have_text('Terminé')
+                expect(page.locator('#result')).to_have_text('é🙂 <img src=x> fin')
+                print('PASS flux UTF-8 incrémental sans recréer la réponse ni interpréter son HTML')
+                page.click('#clear')
                 page.locator('#prompt').fill('Test reprise interrompue')
                 page.locator('#generate').click()
                 expect(page.locator('#result')).to_contain_text('Debut',timeout=15000)

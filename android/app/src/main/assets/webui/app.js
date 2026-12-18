@@ -118,10 +118,15 @@ async function status(){
  const version=++revision;
  try{
   const s=await request('status');if(version!==revision)return;
-  $('model').textContent=s.model?'Modèle : '+s.model:'Choisir un modèle dans Claude sur le téléphone';
-  $('status').textContent=s.message||'Prêt';
-  working=s.busy;$('max-tokens').disabled=s.busy;$('send').disabled=s.busy;$('stop').disabled=!s.webBusy;$('fresh').disabled=s.busy;
-  document.querySelectorAll('nav button').forEach(b=>b.disabled=s.busy);
+  const model=s.model?'Modèle : '+s.model:'Choisir un modèle dans Claude sur le téléphone';
+  const message=s.message||'Prêt';
+  if($('model').textContent!==model)$('model').textContent=model;
+  if($('status').textContent!==message)$('status').textContent=message;
+  working=s.busy;
+  const setDisabled=(el,disabled)=>{if(el.disabled!==disabled)el.disabled=disabled};
+  for(const id of ['max-tokens','send','fresh'])setDisabled($(id),s.busy);
+  setDisabled($('stop'),!s.webBusy);
+  document.querySelectorAll('nav button').forEach(b=>setDisabled(b,s.busy));
   if(s.id&&s.state==='done'&&(s.id!==lastId||lastState!=='done')){
    lastId=s.id;lastState=s.state;
    (chats[s.kind]??=[]).push({q:s.prompt,a:s.answer});if(chats[s.kind].length>40)chats[s.kind].shift();if(s.kind===kind){draw(true);if(s.media)await showMedia(s.media)}
