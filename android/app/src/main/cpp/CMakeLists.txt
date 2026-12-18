@@ -12,6 +12,10 @@ set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(GGML_CPU_ARM_ARCH "armv8-a" CACHE STRING "" FORCE)
+# The instrumentation APK needs debug symbols and run-as for the migration
+# checks. Optimize the native math kernels in that build as well, without
+# changing the minimum instruction set or enabling unsafe floating-point flags.
+add_compile_options("$<$<CONFIG:Debug>:-O3>")
 include(FetchContent)
 FetchContent_Declare(llama_cpp URL https://github.com/ggml-org/llama.cpp/archive/refs/tags/b6000.tar.gz)
 FetchContent_MakeAvailable(llama_cpp)
