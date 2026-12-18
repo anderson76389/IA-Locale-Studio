@@ -164,6 +164,16 @@ def run():
                 print('PASS lecture sans saut et retour au dernier message')
                 page.set_viewport_size({'width':1366,'height':820})
                 expect(page.locator('#shortcuts #clear')).to_be_visible()
+                page.click('#fold')
+                expect(page.locator('#rail')).to_be_hidden()
+                page.reload()
+                expect(page.locator('.chat-tools #clear')).to_be_visible()
+                page.click('#unfold')
+                expect(page.locator('#rail #settings')).to_be_visible()
+                page.click('#monitor summary')
+                expect(page.locator('#network')).to_be_visible()
+                page.keyboard.press('Escape')
+                expect(page.locator('#network')).to_be_hidden()
                 page.keyboard.press('Control+k')
                 expect(page.locator('#thread-search')).to_be_focused()
                 page.keyboard.press('Escape')
@@ -200,6 +210,14 @@ def run():
                     for k in ['texte','code','image','video','musique']:
                         page.locator('button[data-kind='+k+']').click();assert page.locator('button.selected').get_attribute('data-kind')==k
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),(w,h,k)
+                        if k in ('texte','code'):
+                            page.click('#text-settings summary')
+                            expect(page.locator('#context')).to_be_visible()
+                            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),(w,h,k,'settings')
+                            refresh=page.locator('#refresh').bounding_box()
+                            assert refresh and refresh['x']+refresh['width']<=w,(w,h,k,refresh)
+                            page.keyboard.press('Escape')
+                            expect(page.locator('#context')).to_be_hidden()
                         assert page.locator('#media-settings').is_visible()==(k in ['image','video','musique'])
                     page.evaluate('scrollTo(0, document.body.scrollHeight)')
                     bar = tab_bar.bounding_box()
@@ -356,6 +374,9 @@ def run():
                 print('PASS ComfyUI : choix AMD, installation volontaire du moteur, progression et annulation simulées')
 
                 page.set_viewport_size({'width':1200,'height':900});page.locator('button[data-kind=texte]').click();page.locator('#prompt').fill('Test');page.locator('#generate').click();expect(page.locator('#state')).to_have_text('Terminé', timeout=10000);assert 'Bonjour test' in page.locator('#result').inner_text();print('PASS chat simulé dans l’interface')
+                expect(page.locator('#files')).to_be_hidden()
+                page.click('#toggle-files')
+                expect(page.locator('#toggle-files')).to_have_attribute('aria-expanded','true')
                 with page.expect_download() as d:page.locator('#files button').first.click()
                 assert d.value.suggested_filename=='reponse.txt';assert pathlib.Path(d.value.path()).read_text()=='Bonjour test';print('PASS téléchargement natif sans blob mémoire')
                 expect(page.locator('#prompt')).to_have_value('')
@@ -414,6 +435,8 @@ def run():
                 expect(page.locator('#result')).to_have_text('Debut et suite.')
                 expect(page.locator('#continue-response')).to_be_hidden()
                 assert Engine.continuation_calls==2
+                expect(page.locator('#files')).to_be_hidden()
+                page.click('#toggle-files')
                 with page.expect_download() as resumed:page.locator('#files button').first.click()
                 assert pathlib.Path(resumed.value.path()).read_text()=='Debut et suite.'
                 print('PASS continuation texte interrompu avec contexte conservé')
