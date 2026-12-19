@@ -105,6 +105,7 @@ public final class MainActivity extends Activity {
     private volatile long webSession;
     private volatile LocalWebServer pendingWebServer;
     private boolean webBusy;
+    private ResponseBuffer webStream;
     private String webId="",webState="",webKind="",webPrompt="",webAnswer="",webMessage="";
     private File webOutput;
     private final java.util.Map<String,String> webThreads=new java.util.HashMap<>();
@@ -320,7 +321,7 @@ public final class MainActivity extends Activity {
         state.setText("");
         conversationTitle.setText(workshop);
         updateWelcome();
-        if(run!=null)run.setEnabled(!busy&&nativeReady&&model!=null);
+        updateSendButton();
         if(chatScroll!=null)chatScroll.scrollTo(0,0);
     }
 
@@ -331,7 +332,7 @@ public final class MainActivity extends Activity {
         question.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
         question.setTextIsSelectable(true);
         question.setPadding(dp(16),dp(10),dp(16),dp(10));
-        question.setBackground(MobileChrome.round(this,24,MobileChrome.SELECTED));
+        question.setBackground(MobileChrome.round(this,22,MobileChrome.SURFACE));
         LinearLayout.LayoutParams bubble=new LinearLayout.LayoutParams(-2,-2);
         bubble.gravity=android.view.Gravity.END;
         bubble.setMargins(dp(34),dp(12),0,dp(6));
@@ -1040,7 +1041,7 @@ public final class MainActivity extends Activity {
             }else{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");startActivityForResult(i,42);}
         });
         LinearLayout composer = column();
-        composer.setPadding(dp(10),dp(6),dp(10),dp(8));
+        composer.setPadding(dp(8),dp(4),dp(8),dp(8));
         composer.setBackground(MobileChrome.round(this,28,MobileChrome.SURFACE));
         prompt = new EditText(this);
         prompt.setBackgroundColor(Color.TRANSPARENT);
@@ -1052,7 +1053,7 @@ public final class MainActivity extends Activity {
         prompt.setPadding(dp(12),dp(12),dp(12),dp(12));
         prompt.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6000)});
         prompt.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        prompt.setMinHeight(dp(52));
+        prompt.setMinHeight(dp(48));
         composer.addView(prompt,new LinearLayout.LayoutParams(-1,-2));
         composer.addView(state,new LinearLayout.LayoutParams(-1,-2));
         LinearLayout actions=new LinearLayout(this);
@@ -1065,7 +1066,7 @@ public final class MainActivity extends Activity {
         prompt.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence t,int a,int c,int f){}
             public void onTextChanged(CharSequence t,int a,int before,int count){
-                if(run!=null)run.setEnabled(!busy&&!loadingConversation&&((nativeReady&&model!=null)||(!media()&&personal!=null&&personal.handles(t.toString()))));
+                updateSendButton();
             }
             public void afterTextChanged(android.text.Editable e){}
         });
@@ -1653,9 +1654,15 @@ public final class MainActivity extends Activity {
         ++webSession;
         LocalWebServer pending=pendingWebServer;pendingWebServer=null;if(pending!=null)pending.close();
         if(webServer!=null){webServer.close();webServer=null;}
-        webThreads.clear();webId="";webState="";webKind="";webPrompt="";webAnswer="";webMessage="";webOutput=null;
+        webStream=null;webThreads.clear();webId="";webState="";webKind="";webPrompt="";webAnswer="";webMessage="";webOutput=null;
     }
     private org.json.JSONObject webStatus()throws org.json.JSONException{
+        // Drain JNI chunks only when a browser requests a snapshot. All tabs
+        // receive the same UTF-8 text, including after a background pause.
+        if(webStream!=null){
+            String delta=webStream.take();
+            if(delta!=null)webAnswer+=delta;
+        }
         return new org.json.JSONObject().put("model",model==null?"":display(model)).put("busy",busy||loadingConversation)
             .put("webBusy",webBusy).put("id",webId).put("kind",webKind).put("state",webState)
             .put("prompt",webPrompt).put("answer",webAnswer).put("message",webBusy?webMessage:busy?"Une opération locale est en cours":webMessage)
@@ -1705,6 +1712,8 @@ public final class MainActivity extends Activity {
         webId=java.util.UUID.randomUUID().toString();webKind=kind;webPrompt=q;webState="running";webAnswer="";webOutput=null;
         webMessage=command?"Exécution de l’outil local…":"Calcul local sur le téléphone…";
         ui.removeCallbacks(expireCache);
+        final ResponseBuffer stream=command||creating?null:new ResponseBuffer();
+        webStream=stream;
         webBusy=true;busy=true;cancelled.set(false);if(nativeReady)resetStop();refresh();state.setText("WebUI · "+webMessage);
         worker.execute(()->{
             try{
@@ -1716,7 +1725,7 @@ public final class MainActivity extends Activity {
                     String context=creating?"":personal.context();
                     String recent=previous==null?"":conversations.recent(previous,context.isEmpty()?2200:1200);
                     String request=creating?MediaWorkshop.instructions(kind)+q:recent+context+("Code".equals(kind)?"Réponds avec du code et des explications utiles :\n":"")+q;
-                    byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),maxTokens,policy.threads,policy.batch,policy.poll,policy.snapshotMs,creating?MediaWorkshop.grammar(kind):null,key,retain,null);
+                    byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),maxTokens,policy.threads,policy.batch,policy.poll,policy.snapshotMs,creating?MediaWorkshop.grammar(kind):null,key,retain,stream);
                     if(result==null)throw new IOException("Réponse locale indisponible");
                     answer=new String(result,StandardCharsets.UTF_8);
                     if(creating)resultFile=MediaWorkshop.render(creation(next),kind,answer,cancelled::get);
@@ -1730,14 +1739,14 @@ public final class MainActivity extends Activity {
                 final File file=resultFile;final String text=resultFile==null?answer:"Création enregistrée · "+resultFile.getName();
                 ui.post(()->{
                     if(isDestroyed())return;
-                    webThreads.put(kind,next);webOutput=file;webAnswer=text;webState="done";webMessage="Terminé · enregistré dans l’historique";
+                    webStream=null;webThreads.put(kind,next);webOutput=file;webAnswer=text;webState="done";webMessage="Terminé · enregistré dans l’historique";
                     webBusy=false;finishJob("WebUI · terminé.");scheduleCacheRelease(retain);
                 });
             }catch(Exception e){
                 if(nativeReady)releaseNativeCache();
                 ui.post(()->{
                     if(isDestroyed())return;
-                    webBusy=false;webState="error";webMessage=cancelled.get()?"Génération annulée":"Calcul · "+e.getMessage();
+                    webStream=null;webAnswer="";webBusy=false;webState="error";webMessage=cancelled.get()?"Génération annulée":"Calcul · "+e.getMessage();
                     finishJob("WebUI · "+webMessage);
                 });
             }
@@ -2203,11 +2212,13 @@ public final class MainActivity extends Activity {
         emptyState.setGravity(android.view.Gravity.CENTER);
         emptyState.setPadding(dp(8),dp(20),dp(8),dp(20));
         ImageView emblem=new ImageView(this);
-        emblem.setImageResource(R.drawable.studio_icon);
-        emblem.setContentDescription("Logo Claude");
+        emblem.setImageResource(R.drawable.welcome_mark);
+        emblem.setColorFilter(MobileChrome.TEXT);
+        emblem.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         emptyState.addView(emblem,new LinearLayout.LayoutParams(dp(48),dp(48)));
         welcomeTitle=label("",23);
-        welcomeTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        welcomeTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
+        welcomeTitle.setLetterSpacing(-.025f);
         welcomeTitle.setGravity(android.view.Gravity.CENTER);
         welcomeTitle.setPadding(0,dp(16),0,dp(4));
         emptyState.addView(welcomeTitle,new LinearLayout.LayoutParams(-1,-2));
@@ -2226,8 +2237,7 @@ public final class MainActivity extends Activity {
             }
             composeAgain(example,false);
         });
-        MobileChrome.configure(suggestion,MobileChrome.SURFACE,MobileChrome.TEXT,22);
-        suggestion.setTextSize(14);
+        MobileChrome.styleSuggestion(suggestion);
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,dp(48));
         params.topMargin=dp(12);
         emptyState.addView(suggestion,params);
@@ -2238,8 +2248,7 @@ public final class MainActivity extends Activity {
                 "Un rythme de jazz feutré avec basse et batterie."};
             composeAgain(prompts[SwipeNavigation.index(workshop)],false);
         });
-        MobileChrome.configure(alternative,MobileChrome.SURFACE,MobileChrome.TEXT,24);
-        alternative.setTextSize(14);
+        MobileChrome.styleSuggestion(alternative);
         LinearLayout.LayoutParams next=new LinearLayout.LayoutParams(-2,dp(48));
         next.topMargin=dp(8);
         emptyState.addView(alternative,next);
@@ -2266,7 +2275,7 @@ public final class MainActivity extends Activity {
             suggestion.setText(examples[SwipeNavigation.index(workshop)]);
             alternative.setText(more[SwipeNavigation.index(workshop)]);
         }
-        welcomeDetail.setText(model==null?"Choisis un modèle dans la barre du bas":"");
+        welcomeDetail.setText(model==null?"Choisis un modèle dans la barre du bas":"IA locale sur cet appareil");
     }
 
     private LinearLayout createWorkshopBar() {
@@ -2367,7 +2376,7 @@ public final class MainActivity extends Activity {
         for(java.util.Map.Entry<String,Button> tab:tabs.entrySet()){
             tab.getValue().setSelected(selected.equals(tab.getKey()));tab.getValue().setEnabled(!busy);
         }
-        String hint=selected.equals("Image")?"Décrivez une illustration vectorielle…":selected.equals("Vidéo")?"Décrivez une scène animée de 3 secondes…":selected.equals("Musique")?"Décrivez une mélodie instrumentale…":"Écrire une demande…";
+        String hint=selected.equals("Image")?"Décrivez une illustration vectorielle…":selected.equals("Vidéo")?"Décrivez une scène animée de 3 secondes…":selected.equals("Musique")?"Décrivez une mélodie instrumentale…":selected.equals("Code")?"Décris ton projet…":"Pose une question…";
         prompt.setHint(hint);
         if (thread == null) conversationTitle.setText(workshop);
         updateWelcome();
@@ -2418,7 +2427,16 @@ public final class MainActivity extends Activity {
     }
     @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)releaseModelSoon();}
     @Override public void onLowMemory(){super.onLowMemory();releaseModelSoon();}
-    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);run.setEnabled(!busy&&!loadingConversation&&((nativeReady&&model!=null)||(!media()&&personal!=null&&personal.handles(prompt.getText().toString()))));pick.setEnabled(!busy);download.setEnabled(!busy);if(attachmentButton!=null)attachmentButton.setEnabled(!busy&&!loadingConversation);stop.setEnabled(busy);select(workshop);refreshUpdateBanner();if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
+    private void updateSendButton(){
+        if(run==null)return;
+        String text=prompt.getText().toString().trim();
+        boolean ready=!busy&&!loadingConversation&&!text.isEmpty()
+            &&((nativeReady&&model!=null)||(!media()&&personal!=null&&personal.handles(text)));
+        run.setEnabled(ready);
+        run.setAlpha(ready?1f:.45f);
+    }
+
+    private void refresh(){modelLabel.setText(model==null?"Choisir un modèle ▾":display(model)+" ▾");modelLabel.setContentDescription("Modèles locaux");modelLabel.setEnabled(!busy);run.setVisibility(busy?View.GONE:View.VISIBLE);stop.setVisibility(busy?View.VISIBLE:View.GONE);updateSendButton();pick.setEnabled(!busy);download.setEnabled(!busy);if(attachmentButton!=null)attachmentButton.setEnabled(!busy&&!loadingConversation);stop.setEnabled(busy);select(workshop);refreshUpdateBanner();if(!nativeReady)state.setText("Moteur natif non chargé. La génération est indisponible.");}
     @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);
         if(req==IMPORT_SKILL||req==IMPORT_PLUGIN){
             if(result==RESULT_OK&&data!=null&&data.getData()!=null)importPersonal(data.getData(),req==IMPORT_SKILL?"skills":"plugins");

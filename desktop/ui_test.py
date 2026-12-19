@@ -109,6 +109,8 @@ def mobile_browser(browser):
     expect(tab.locator('html')).to_have_attribute('data-reading','large')
     expect(tab.locator('html')).to_have_attribute('data-still','true')
     expect(tab.locator('#model')).to_have_text('Modèle : local')
+    expect(tab.locator('.welcome-mark')).to_be_visible()
+    expect(tab.locator('#send')).to_be_disabled()
     tab.fill('#prompt','Brouillon privé')
     for w,h in [(360,780),(810,780),(780,360),(360,780)]:
         tab.set_viewport_size({'width':w,'height':h})
@@ -138,6 +140,29 @@ def mobile_browser(browser):
     assert tab.evaluate('atEnd()')
     tab.click('#fresh')
     expect(tab.locator('#welcome')).to_be_visible()
+    # Cumulative Android snapshots must preserve the live node, the reading
+    # position and a new draft typed while the previous reply is running.
+    status.update(id='live',kind='Texte',prompt='Flux',answer='é🙂',state='running',webBusy=True,busy=True)
+    tab.evaluate('status()')
+    expect(tab.locator('#stop')).to_be_visible()
+    expect(tab.locator('#partial')).to_have_text('é🙂')
+    live_node=tab.evaluate_handle("document.querySelector('#partial').firstChild")
+    status.update(answer='é🙂 <img src=x>'+' ligne\n'*80)
+    tab.evaluate('status()')
+    assert tab.evaluate("node=>node===document.querySelector('#partial').firstChild",live_node)
+    assert not tab.locator('#partial img').count()
+    tab.evaluate('messagesArea.scrollTop=20')
+    tab.fill('#prompt','Prochaine question')
+    status.update(answer=status['answer']+'fin')
+    tab.evaluate('status()')
+    assert tab.evaluate('messagesArea.scrollTop')<80
+    status.update(state='done',webBusy=False,busy=False)
+    tab.evaluate('status()')
+    expect(tab.locator('#live')).to_be_hidden()
+    expect(tab.locator('#turns pre')).to_have_count(1)
+    expect(tab.locator('#turns pre')).to_contain_text('fin')
+    expect(tab.locator('#prompt')).to_have_value('Prochaine question')
+    assert tab.evaluate('messagesArea.scrollTop')<80
     assert not errors,errors
     tab.close()
     print('PASS WebUI Android : session, brouillons, actions, texte non interprété et cinq largeurs')
@@ -200,7 +225,18 @@ def run():
                 tab_bar = page.get_by_role('navigation', name='Création')
                 expect(tab_bar.get_by_role('button', pressed=True)).to_have_text('Texte')
                 expect(page.locator('#examples')).to_have_css('display', 'flex')
+                expect(page.locator('.welcome-mark')).to_be_visible()
+                expect(page.locator('#generate')).to_be_disabled()
+                start_y=page.locator('#prompt').bounding_box()['y']
+                page.click('#attachments summary')
+                expect(page.locator('#attachment')).to_be_visible()
+                page.click('#text-settings summary')
+                expect(page.locator('#attachment')).to_be_hidden()
+                expect(page.locator('#context')).to_be_visible()
+                assert abs(page.locator('#prompt').bounding_box()['y']-start_y)<1
+                page.keyboard.press('Escape')
                 page.locator('#prompt').fill('Brouillon')
+                expect(page.locator('#generate')).to_be_enabled()
                 page.locator('#examples button').first.click()
                 draft = page.locator('#prompt').input_value()
                 assert draft.startswith('Brouillon\n')
@@ -421,6 +457,13 @@ def run():
                     document.getElementById('prompt').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:d}));
                 }''')
                 expect(page.locator('#attachment-count')).to_have_text('(1)')
+                expect(page.locator('#attached')).to_contain_text('test.txt')
+                page.locator('#attachment').set_input_files([
+                    {'name':name,'mimeType':'text/plain','buffer':b'test'} for name in ['notes.txt','test.txt']
+                ])
+                page.get_by_role('button',name='Retirer notes.txt').click()
+                expect(page.locator('#attached span')).to_have_text('test.txt')
+                assert page.eval_on_selector('#attachment','e=>Array.from(e.files,f=>f.name)')==['test.txt']
                 page.locator('#remove-files').click()
                 expect(page.locator('#attachment-count')).to_be_empty()
                 page.evaluate("formatAnswer(document.querySelector('#result'), " + json.dumps("**Titre**\n```js\nconst x = '<img src=x>';\n```") + ")")
