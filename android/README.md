@@ -1,7 +1,11 @@
 # IA Locale Studio — Android natif expérimental
 Préversion indépendante du PC, sans compte ni serveur d'inférence distant.
 Texte et Code : llama.cpp b6000 en CPU, import local de GGUF (commencer par 1–3B Q4). Aucun modèle inclus. ARM64 et x86-64, Android 8+. Dans « Choisir un modèle → Bibliothèque Hugging Face », sélectionnez SmolLM2 pour découvrir le Studio, Qwen2.5 pour le texte ou Qwen2.5-Coder pour le code. La taille est affichée avant le téléchargement. Une fois son empreinte SHA-256 vérifiée, le modèle est sélectionné automatiquement. Les fichiers GGUF personnels peuvent aussi être importés via le sélecteur Android. Image crée une illustration vectorielle PNG (768 × 768), Vidéo une animation H.264 (384 × 384, trois secondes à 12 images/s) et Musique une mélodie WAV mono (22 050 Hz). Le GGUF produit la scène ou la partition à partir de la demande. Les fichiers sont rendus sur le téléphone. L’historique permet de rouvrir et de supprimer une création. « Exporter la création » enregistre une copie à l’emplacement choisi.
-Compilation : Android SDK 35, NDK 27.2.12479018, CMake 3.22.1, JDK 17, Gradle 8.9. Le workflow produit un APK debug pour essais, pas une release signée avec une clé pérenne. Aucune clé privée n'est stockée dans le dépôt. Les tests JVM ne prouvent pas la génération réelle sur téléphone.
+Compilation : Android SDK 35, NDK 27.2.12479018, CMake 3.22.1, JDK 17, Gradle 8.9. Les tests utilisent un APK de débogage. La publication sur la branche principale nécessite une signature permanente. Aucune clé privée n'est stockée dans le dépôt. Les tests JVM ne prouvent pas la génération réelle sur téléphone.
+
+## Choisir un GGUF
+
+La recherche Hugging Face classe les fichiers du plus petit au plus grand dans chaque dépôt. Un avertissement signale une mémoire disponible limitée avant le téléchargement. Pour importer un modèle personnel, choisis un GGUF v2 ou v3 complet. Les fichiers de projection et les parties numérotées ne sont pas utilisables seuls. Si Android fournit la taille, le Studio vérifie l’espace libre, affiche la progression et contrôle la taille de la copie. Le chargement avec llama.cpp détermine ensuite si l’architecture est prise en charge.
 
 ## Fluidité et mémoire
 

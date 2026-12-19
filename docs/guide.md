@@ -26,7 +26,7 @@ Dans **Assets**, choisis le fichier de ton appareil. Les archives « Source code
 
 **Sur Android**, le téléphone exécute le modèle sur son CPU. Le menu **☰** donne accès aux ateliers et à leur historique. Retrouve une discussion par son titre ou maintiens le doigt dessus pour la supprimer. La bibliothèque propose trois modèles pour démarrer. **Rechercher** permet aussi de parcourir les dépôts GGUF publics de Hugging Face et de choisir un fichier selon sa taille. Le téléchargement initial demande Internet. Un modèle installé fonctionne hors ligne.
 
-**Sur PC**, installe Ollama ou ComfyUI avec les modèles correspondant aux ateliers que tu utilises. Le [guide PC](../desktop/README.md) détaille la configuration de chaque moteur.
+**Sur PC**, installe Ollama ou ComfyUI avec les modèles correspondant aux ateliers que tu utilises. Pour importer ton propre GGUF, démarre Ollama et ouvre **Bibliothèque de modèles → Importer un fichier GGUF depuis ce PC**. Choisis un nom disponible, puis sélectionne le modèle dans Texte ou Code après confirmation. Le [guide PC](../desktop/README.md) détaille la configuration de chaque moteur.
 
 <p align="center"><img src="images/interface-pc.jpg" width="820" alt="Capture de l’atelier Texte dans le navigateur sur PC"></p>
 

@@ -1182,9 +1182,14 @@ public final class MainActivity extends Activity {
 
     private void confirmModel(ModelCatalog entry) {
         long saved=entry.partial(getFilesDir()).length();
+        android.app.ActivityManager.MemoryInfo memory=new android.app.ActivityManager.MemoryInfo();
+        android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
+        if(manager!=null)manager.getMemoryInfo(memory);
+        boolean limited=memory.availMem>0&&entry.bytes>memory.availMem-memory.threshold;
         android.app.AlertDialog.Builder choice=new android.app.AlertDialog.Builder(this).setTitle(entry.name)
                 .setMessage("GGUF · " + (entry.bytes >> 20) + " Mio. " +
-                    (saved>0?(saved>>20)+" Mio déjà reçus. Reprise si le serveur le permet.":"Le modèle sera enregistré sur cet appareil."))
+                    (saved>0?(saved>>20)+" Mio déjà reçus. Reprise si le serveur le permet.":"Le modèle sera enregistré sur cet appareil.")+
+                    (limited?"\n\nRAM disponible limitée. Un fichier plus petit est conseillé.":""))
                 .setPositiveButton(saved>0?"Reprendre":"Télécharger", (d, which) -> installModel(entry))
                 .setNegativeButton("Annuler",null);
         if(saved>0)choice.setNeutralButton("Effacer la partie reçue",(d,i)->{
@@ -2486,7 +2491,44 @@ public final class MainActivity extends Activity {
             }
             return;
         }
-        if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;Uri uri=data.getData();busy=true;cancelled.set(false);refresh();state.setText("Import local en cours…");worker.submit(()->{try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)throw new IOException("Fichier inaccessible");String displayName=uri.getLastPathSegment();try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())displayName=cursor.getString(0);}final String filename=displayName;File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get);runOnUiThread(()->{if(isDestroyed())return;releaseModelSoon();model=dest;getPreferences(0).edit().putString("model",dest.getName()).putString(workshopModelKey(),dest.getName()).putString("name-"+dest.getName(),filename).apply();finishJob("Modèle importé.");});}catch(Exception e){runOnUiThread(()->finishJob("Import : "+e.getMessage()));}});}
+        if(req!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;
+        Uri uri=data.getData();
+        busy=true;
+        cancelled.set(false);
+        refresh();
+        state.setText("Import local en cours…");
+        worker.submit(()->{
+            try{
+                String displayName=uri.getLastPathSegment();
+                long size=-1;
+                String[] columns={android.provider.OpenableColumns.DISPLAY_NAME,android.provider.OpenableColumns.SIZE};
+                try(android.database.Cursor cursor=getContentResolver().query(uri,columns,null,null,null)){
+                    if(cursor!=null&&cursor.moveToFirst()){
+                        int nameColumn=cursor.getColumnIndex(columns[0]), sizeColumn=cursor.getColumnIndex(columns[1]);
+                        if(nameColumn>=0&&!cursor.isNull(nameColumn))displayName=cursor.getString(nameColumn);
+                        if(sizeColumn>=0&&!cursor.isNull(sizeColumn))size=cursor.getLong(sizeColumn);
+                    }
+                }catch(IllegalArgumentException ignored){
+                    // Some providers only expose a stream, without optional metadata.
+                }
+                final String filename=displayName==null||displayName.trim().isEmpty()?"Modèle GGUF":displayName;
+                if(!ModelFiles.standalone(filename))
+                    throw new IOException("Sélectionnez un GGUF complet, sans fichier de projection ni partie numérotée.");
+                InputStream in=getContentResolver().openInputStream(uri);
+                if(in==null)throw new IOException("Fichier inaccessible");
+                File dest=ModelFiles.copy(in,new File(getFilesDir(),"models"),cancelled::get,size,percent->
+                    ui.post(()->{if(!isDestroyed()&&!cancelled.get())state.setText("Import local · "+percent+" %");}));
+                runOnUiThread(()->{
+                    if(isDestroyed())return;
+                    releaseModelSoon();
+                    model=dest;
+                    getPreferences(0).edit().putString("model",dest.getName()).putString(workshopModelKey(),dest.getName())
+                        .putString("name-"+dest.getName(),filename).apply();
+                    finishJob("Modèle importé et sélectionné.");
+                });
+            }catch(Exception e){runOnUiThread(()->finishJob("Import · "+e.getMessage()));}
+        });
+    }
     private void runPersonalCommand(String q){
         final String kind=workshop,next=thread==null?java.util.UUID.randomUUID().toString():thread;
         busy=true;cancelled.set(false);refresh();state.setText("Outil local…");

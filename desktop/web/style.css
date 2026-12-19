@@ -667,3 +667,10 @@ body:is([data-kind=image],[data-kind=video],[data-kind=musique]) .welcome-mark{d
 #remove-files:hover{color:var(--ink)}
 #attachment-count{font-size:11px}
 @media(max-width:760px){.library{margin-top:92px}}
+
+#gguf-panel {border:1px solid var(--border);border-radius:14px;padding:14px;margin:12px 0}
+#gguf-panel summary {font-weight:600;cursor:pointer}
+#gguf-form {display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+#gguf-form label {flex:1 1 210px;min-width:0;display:grid;gap:6px}
+#gguf-form input {width:100%;min-width:0;max-width:100%}
+#gguf-feedback {overflow-wrap:anywhere}

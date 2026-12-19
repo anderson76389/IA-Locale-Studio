@@ -700,7 +700,7 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 202, j)
 	case "POST /api/stop":
 		s.mu.Lock()
-		if s.active() && s.cancel != nil && (s.job.Kind == "texte" || s.job.Kind == "code" || s.job.Kind == "image" || s.job.Kind == "video" || s.job.Kind == "musique" || s.job.Kind == "pull" || s.job.Kind == "engine-install" || s.job.Kind == "comfy-install") {
+		if s.active() && s.cancel != nil && (s.job.Kind == "texte" || s.job.Kind == "code" || s.job.Kind == "image" || s.job.Kind == "video" || s.job.Kind == "musique" || s.job.Kind == "pull" || s.job.Kind == "gguf" || s.job.Kind == "engine-install" || s.job.Kind == "comfy-install") {
 			s.job.State = "stopping"
 			s.wakeStreamLocked()
 			s.cancel()
@@ -779,7 +779,9 @@ func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
   j,e:=s.start("engine",func(ctx context.Context,job string)error{return s.startOllama(ctx)})
   if e!=nil {reject(w,409,e.Error());return}
   writeJSON(w,202,j)
- case "POST /api/pull":
+ case "POST /api/gguf":
+		s.importGGUF(w, r)
+	case "POST /api/pull":
 		var q struct {
 			Model string `json:"model"`
 		}
