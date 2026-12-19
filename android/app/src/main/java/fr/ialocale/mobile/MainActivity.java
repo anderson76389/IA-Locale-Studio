@@ -44,7 +44,8 @@ public final class MainActivity extends Activity {
     private android.view.ViewTreeObserver.OnPreDrawListener scrollFollow;
     private ResponseBuffer activeStream;
     private TextView liveAnswer;
-    private boolean streamShown;
+    private boolean streamShown,unreadOffscreen;
+    private final android.graphics.Rect visibleAnswer=new android.graphics.Rect();
     private final Runnable expireCache = this::releaseModelSoon;
     // Post from the worker straight to the main choreographer. Merge chunks
     // until the next display frame instead of forcing an extra layout mid-frame.
@@ -511,9 +512,13 @@ public final class MainActivity extends Activity {
 
     private void drainStream(){
         if(activeStream==null || liveAnswer==null || cancelled.get())return;
+        boolean follow=nearBottom();
+        // Keep unseen fragments in the existing buffer rather than remeasure
+        // the conversation when its reader is several messages above the reply.
+        unreadOffscreen=!follow&&!liveAnswer.getLocalVisibleRect(visibleAnswer);
+        if(unreadOffscreen)return;
         String chunk=activeStream.take();
         if(chunk==null)return;
-        boolean follow=nearBottom();
         if(constrainedCpu)reserveFrameNative(14);
         int lines=liveAnswer.getLineCount();
         liveAnswer.append(chunk);
@@ -530,7 +535,7 @@ public final class MainActivity extends Activity {
         streamScheduled.set(false);
         if(liveAnswer!=null)liveAnswer.setTextIsSelectable(true);
         activeStream=null;
-        motion.reset();
+        unreadOffscreen=false;motion.reset();
         liveAnswer=null;
     }
 
@@ -916,6 +921,7 @@ public final class MainActivity extends Activity {
             @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
                 int action=event.getActionMasked();
                 if(action==android.view.MotionEvent.ACTION_DOWN){
+                    scrollLogged=false;
                     fingerOnChat=true;scrollEpoch++;clearFollow();
                     prioritizeScroll();
                 }
@@ -991,6 +997,7 @@ public final class MainActivity extends Activity {
                     android.util.Log.d("ClaudeUI","chat scrolled during inference");
                 }
             }
+            if(unreadOffscreen)signalStream();
             updateJump.run();
         });
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());

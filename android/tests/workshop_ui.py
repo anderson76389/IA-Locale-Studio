@@ -578,7 +578,31 @@ measure_gesture("05-defilement-pendant-calcul")
 log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
 assert "chat scrolled during inference" in log, log
 assert "generation finished;" not in log, "Model finished before the end of the swipe"
-# Check that the view stays on older messages and that streaming resumes.
+# Scroll again during actual token delivery, separately from model prefill.
+tap(wait_visible("Dernier message")["Dernier message"])
+deadline=time.monotonic()+300
+while time.monotonic()<deadline:
+    log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+    if "response displayed progressively" in log:
+        break
+    time.sleep(.5)
+else:
+    raise AssertionError("Response never became visible")
+assert "generation finished;" not in log, log
+measure_gesture("06-defilement-pendant-reponse")
+log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+assert log.count("chat scrolled during inference")>=2, log
+assert "generation finished;" not in log, "No overlap with token generation"
+# Wait for the response to continue off screen, then rejoin the live chat.
+time.sleep(1)
+tap(wait_visible("Dernier message","Arrêter")["Dernier message"])
+time.sleep(.6)
+reset_frames()
+time.sleep(4)
+record_phase("07-reponse-sans-geste")
+assert measurements["07-reponse-sans-geste"]["frames"]>=3, "Live text did not resume"
+# Check that scrolling up again sticks even after the final text replaces the preview.
+adb("shell","input","swipe","540","460","540","1650","800")
 deadline=time.monotonic()+300
 while time.monotonic()<deadline:
     log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
