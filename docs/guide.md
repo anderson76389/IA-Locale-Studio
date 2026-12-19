@@ -30,7 +30,9 @@ Dans **Assets**, choisis le fichier de ton appareil. Les archives « Source code
 
 <p align="center"><img src="images/interface-pc.jpg" width="820" alt="Capture de l’atelier Texte dans le navigateur sur PC"></p>
 
-Sur grand écran, la barre latérale regroupe les discussions récentes et épinglées. **Ctrl + K** lance une recherche et **Ctrl + ,** ouvre les réglages.
+Sur grand écran, la barre latérale regroupe les discussions récentes et épinglées. **Ctrl + K** lance une recherche, **Ctrl + ,** ouvre les réglages et **Ctrl + Maj + O** démarre une nouvelle discussion. Si un brouillon est en cours, ce dernier raccourci demande confirmation.
+
+Avec **+**, joins des fichiers à ta demande. La croix à côté d’un nom retire uniquement ce fichier. **Échap** referme le panneau ouvert et ramène le focus sur son bouton.
 
 ## Mise à jour intégrée
 
@@ -48,7 +50,7 @@ Navigation par historique, cinq ateliers accessibles dans le panneau latéral, a
 
 ## Identité visuelle
 
-Le logo violet original est conservé sur Windows, Linux, Android et dans le navigateur. Les trois ressources originales (SVG, ICO et PNG) sont verrouillées par empreinte dans `branding/locked-icons.json` ; la CI refuse une modification accidentelle. Aucun téléchargement de logo externe. Les fichiers d’installation et identifiants d’application restent inchangés.
+Les icônes de lancement violettes du Studio restent verrouillées dans `branding/locked-icons.json`. L’accueil du chat affiche le [symbole de ChatGPT](https://openai.com/brand/) d’OpenAI depuis les ressources locales. Le Studio est un projet indépendant sans affiliation avec OpenAI. Il utilise le modèle installé sur ton appareil et ne se connecte pas à ChatGPT.
 
 ## Personnalisation de l’IA
 
@@ -113,4 +115,4 @@ Sur PC, ouvrez **Modèles** pour retrouver la bibliothèque ou **Historique** po
 
 **Modifier** remet la question dans le champ de saisie. **Régénérer** repose la demande dans une nouvelle discussion après confirmation. L’ancienne réponse reste dans l’historique. Sur PC, les anciennes pièces jointes ne sont pas resélectionnées. **Exporter la discussion** télécharge les échanges chargés dans l’onglet au format texte.
 
-Sur Android, les boutons sous les réponses permettent de copier, modifier la question ou relancer une demande. La taille des messages se règle dans **Paramètres → Apparence**. Le navigateur du téléphone conserve un brouillon par atelier dans l’onglet. Les opérations de génération restent locales.
+Sur Android, les boutons sous les réponses permettent de copier, modifier la question ou relancer une demande. La taille des messages se règle dans **Paramètres → Apparence**. Dans la WebUI du téléphone, les réponses Texte et Code apparaissent au fil du calcul. Tu peux remonter la discussion ou rédiger ta prochaine question pendant la génération. Le navigateur conserve un brouillon par atelier dans l’onglet. Les opérations de génération restent locales.

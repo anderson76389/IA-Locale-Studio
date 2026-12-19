@@ -60,9 +60,19 @@ function action(text,fn){
  if(Object.hasOwn(paths,text))icon(b,text);
  return b
 }
+let connected=false;
+function syncPrompt(){
+ const field=$('prompt');
+ $('send').disabled=!connected||working||!field.value.trim();
+ if(!CSS.supports('field-sizing','content')){
+  field.style.height='auto';
+  field.style.height=Math.min(180,field.scrollHeight)+'px';
+ }
+}
+$('prompt').addEventListener('input',syncPrompt);
 function edit(q){
  if(working||($('prompt').value&&!confirm('Remplacer le brouillon ?')))return;
- $('prompt').value=q;$('prompt').focus();
+ $('prompt').value=q;syncPrompt();$('prompt').focus();
 }
 const messagesArea=$('conversation');
 const atEnd=()=>messagesArea.scrollHeight-messagesArea.scrollTop-messagesArea.clientHeight<80;
@@ -71,10 +81,36 @@ $('jump-end').onclick=()=>{messagesArea.scrollTop=messagesArea.scrollHeight;upda
 messagesArea.addEventListener('scroll',updateJump,{passive:true});
 const jumpObserver=new ResizeObserver(updateJump);
 jumpObserver.observe(messagesArea);
+// The native session publishes a cumulative snapshot. Keep the question
+// and answer nodes stable while new chunks arrive, including after resume.
+function showProgress(s){
+ const active=s.webBusy&&s.kind===kind&&s.state==='running';
+ const live=$('live');
+ if(!active){
+  if(live.hidden)return;
+  live.hidden=true;
+  $('question').textContent='';
+  $('partial').textContent='';
+  return;
+ }
+ const next=s.answer||'',answer=$('partial');
+ if(!live.hidden&&$('question').textContent===s.prompt&&answer.textContent===next)return;
+ const follow=live.hidden||atEnd();
+ $('welcome').hidden=$('starters').hidden=true;
+ live.hidden=false;
+ if($('question').textContent!==s.prompt)$('question').textContent=s.prompt;
+ const node=answer.firstChild;
+ if(node&&next.startsWith(node.data))node.appendData(next.slice(node.length));
+ else answer.textContent=next;
+ if(follow)messagesArea.scrollTop=messagesArea.scrollHeight;
+ updateJump();
+}
 function draw(preserve=false){
  const follow=!preserve||atEnd(),readingY=messagesArea.scrollTop;
  const area=$('conversation'),turns=chats[kind]||[];
- area.replaceChildren();
+ const list=$('turns');
+ list.replaceChildren();
+ syncPrompt();
  $('welcome').hidden=!!turns.length;
  $('greeting').textContent=ideas[kind][0];
  $('starters').hidden=!!turns.length;
@@ -93,7 +129,7 @@ function draw(preserve=false){
    if(working||!confirm('Reposer la demande seule dans une nouvelle discussion ? Le brouillon sera remplacé.'))return;
    if(await fresh()){edit(turn.q);$('form').requestSubmit()}
   }));
-  area.append(q,a,actions);
+  list.append(q,a,actions);
  }
  area.scrollTop=follow?area.scrollHeight:readingY;updateJump();
 }
@@ -122,32 +158,52 @@ async function status(){
   const message=s.message||'Prêt';
   if($('model').textContent!==model)$('model').textContent=model;
   if($('status').textContent!==message)$('status').textContent=message;
-  working=s.busy;
+  const wasLive=!$('live').hidden;
+  const finishing=wasLive&&s.state!=='running';
+  const follow=finishing&&atEnd();
+  const readingY=finishing?messagesArea.scrollTop:0;
+  const changed=!connected||working!==s.busy;
+  connected=true;working=s.busy;
+  if(changed)syncPrompt();
+  showProgress(s);
+  if(wasLive&&$('live').hidden&&s.state!=='done'){
+   if(s.state==='error'&&s.kind===kind&&!$('prompt').value)$('prompt').value=s.prompt;
+   draw(true);
+   messagesArea.scrollTop=follow?messagesArea.scrollHeight:readingY;
+  }
   const setDisabled=(el,disabled)=>{if(el.disabled!==disabled)el.disabled=disabled};
-  for(const id of ['max-tokens','send','fresh'])setDisabled($(id),s.busy);
+  for(const id of ['max-tokens','fresh'])setDisabled($(id),s.busy);
   setDisabled($('stop'),!s.webBusy);
   document.querySelectorAll('nav button').forEach(b=>setDisabled(b,s.busy));
   if(s.id&&s.state==='done'&&(s.id!==lastId||lastState!=='done')){
    lastId=s.id;lastState=s.state;
-   (chats[s.kind]??=[]).push({q:s.prompt,a:s.answer});if(chats[s.kind].length>40)chats[s.kind].shift();if(s.kind===kind){draw(true);if(s.media)await showMedia(s.media)}
+   (chats[s.kind]??=[]).push({q:s.prompt,a:s.answer});if(chats[s.kind].length>40)chats[s.kind].shift();if(s.kind===kind){
+    draw(true);
+    if(wasLive){messagesArea.scrollTop=follow?messagesArea.scrollHeight:readingY;updateJump()}
+    if(s.media)await showMedia(s.media);
+   }
   }else if(s.id){lastState=s.state;if(s.state!=='done')lastId=s.id}
-  if(version===revision&&!document.hidden){clearTimeout(timer);timer=setTimeout(status,s.busy?700:3500)}
- }catch(e){if(version!==revision)return;if(!document.hidden)timer=setTimeout(status,10000);$('status').textContent=e.message+' — ouvrez de nouveau WebUI depuis Claude.';$('send').disabled=true;$('stop').disabled=true;$('fresh').disabled=true}
+  if(version===revision&&!document.hidden){clearTimeout(timer);timer=setTimeout(status,s.webBusy?180:s.busy?700:3500)}
+ }catch(e){if(version!==revision)return;connected=false;if(!document.hidden)timer=setTimeout(status,10000);$('status').textContent=e.message+' — ouvrez de nouveau WebUI depuis Claude.';$('send').disabled=true;$('stop').disabled=true;$('fresh').disabled=true}
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  if(working||kind===b.dataset.kind)return;
  drafts[kind]=$('prompt').value;
- kind=b.dataset.kind;$('prompt').value=drafts[kind]||'';$('response-limit').hidden=kind!=='Texte'&&kind!=='Code';document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));clearMedia();draw()
+ kind=b.dataset.kind;
+ $('prompt').placeholder=({Texte:'Pose une question…',Code:'Décris ton projet…',Image:'Décris ton image…',Vidéo:'Décris ta scène…',Musique:'Décris ta musique…'})[kind];
+ $('prompt').value=drafts[kind]||'';$('response-limit').hidden=kind!=='Texte'&&kind!=='Code';document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));clearMedia();draw()
 });
 $('form').onsubmit=async e=>{
- e.preventDefault();if(working)return;
+ e.preventDefault();if(working||!connected)return;
  const q=$('prompt').value.trim();if(!q)return;
  working=true;submitting=true;revision++;clearTimeout(timer);$('send').disabled=true;
- try{const payload={kind,prompt:q};if(kind==='Texte'||kind==='Code')payload.max_tokens=Number($('max-tokens').value);await request('generate',payload);if($('prompt').value.trim()===q)$('prompt').value='';clearMedia();await status()}catch(e){working=false;$('status').textContent=e.message;$('send').disabled=false;timer=setTimeout(status,3500)}finally{submitting=false}
+ try{const payload={kind,prompt:q};if(kind==='Texte'||kind==='Code')payload.max_tokens=Number($('max-tokens').value);const accepted=await request('generate',payload);
+  if($('prompt').value.trim()===q)$('prompt').value='';
+  syncPrompt();clearMedia();showProgress(accepted);await status()}catch(e){working=false;syncPrompt();$('status').textContent=e.message;timer=setTimeout(status,3500)}finally{submitting=false}
 };
 $('stop').onclick=async()=>{try{await request('stop',{});await status()}catch(e){$('status').textContent=e.message}};
 async function fresh(){
- if(working)return false;
+ if(working||!connected)return false;
  working=true;submitting=true;revision++;clearTimeout(timer);
  try{
   await request('new',{kind});chats[kind]=[];$('prompt').value='';clearMedia();draw();await status();return !working;

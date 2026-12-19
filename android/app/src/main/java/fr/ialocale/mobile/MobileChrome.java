@@ -18,19 +18,19 @@ import android.widget.TextView;
 
 /** Independent native implementation of a compact, tonal chat interface. */
 final class MobileChrome {
-    static int BACKGROUND=0xff212123,SURFACE=0xff303033,CONTAINER=0xff38383b,
-        CONTAINER_HIGH=0xff424245,TEXT=0xfff5f5f6,MUTED=0xffbcbcc2,
+    static int BACKGROUND=0xff212121,SURFACE=0xff303030,CONTAINER=0xff383838,
+        CONTAINER_HIGH=0xff424242,TEXT=0xfff5f5f5,MUTED=0xffb4b4b4,
         PRIMARY=0xffc7b9f4,ON_PRIMARY=0xff2c2342,SELECTED=0xff39334b;
     static boolean light;
     static void applyTheme(String theme){
         light="light".equals(theme);
         boolean oled="oled".equals(theme);
-        BACKGROUND=light?0xfff8f7fb:oled?0xff000000:0xff212123;
-        SURFACE=light?0xffefedf5:oled?0xff0b0b0f:0xff303033;
-        CONTAINER=light?0xffe9e6f0:oled?0xff121217:0xff38383b;
-        CONTAINER_HIGH=light?0xffded9e9:oled?0xff1d1b24:0xff424245;
-        TEXT=light?0xff24212c:0xfff5f5f6;
-        MUTED=light?0xff605a6b:0xffbcbcc2;
+        BACKGROUND=light?0xffffffff:oled?0xff000000:0xff212121;
+        SURFACE=light?0xfff4f4f4:oled?0xff141414:0xff303030;
+        CONTAINER=light?0xffeaeaea:oled?0xff121217:0xff383838;
+        CONTAINER_HIGH=light?0xffdedede:oled?0xff1d1b24:0xff424242;
+        TEXT=light?0xff212121:0xfff5f5f5;
+        MUTED=light?0xff606060:0xffb4b4b4;
         PRIMARY=light?0xff60468e:0xffc7b9f4;
         ON_PRIMARY=light?0xffffffff:0xff2c2342;
         SELECTED=light?0xffe0d6f4:oled?0xff272035:0xff39334b;
@@ -56,6 +56,14 @@ final class MobileChrome {
         b.setStateListAnimator(null);
         b.setElevation(0);
         b.setBackground(ripple(b.getContext(),color,radius));
+    }
+    static void styleSuggestion(Button button){
+        configure(button,Color.TRANSPARENT,TEXT,24);
+        button.setTextSize(14);
+        Context c=button.getContext();
+        GradientDrawable edge=round(c,24,Color.TRANSPARENT);
+        edge.setStroke(Math.max(1,dp(c,1)),separatorColor());
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor()),edge,round(c,24,Color.WHITE)));
     }
     static Button textButton(Context c,String label,View.OnClickListener listener){
         Button b=new Button(c);configure(b,CONTAINER,TEXT,24);b.setText(label);b.setOnClickListener(listener);return b;
@@ -139,7 +147,7 @@ final class MobileChrome {
             int save=canvas.save();
             canvas.translate((getWidth()-side)/2f,(getHeight()-side)/2f);
             canvas.scale(scale,scale);
-            p.setColor(ink);p.setAlpha(isEnabled()?255:90);p.setStrokeWidth(1.9f);
+            p.setColor(ink);p.setAlpha(isEnabled()||"send".equals(glyph)?255:90);p.setStrokeWidth(1.9f);
             p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setStyle(Paint.Style.STROKE);
             switch(glyph){
                 case "menu":
@@ -250,7 +258,7 @@ final class MobileChrome {
                 case "play":
                     poly(canvas,7,3,20,12,7,21,7,3);break;
                 case "stop":
-                    canvas.drawRoundRect(5,5,19,19,2,2,p);break;
+                    p.setStyle(Paint.Style.FILL);canvas.drawRoundRect(5,5,19,19,2,2,p);break;
                 case "external":
                     poly(canvas,13,3,21,3,21,11);line(canvas,21,3,10,14);poly(canvas,10,4,4,4,4,20,20,20,20,14);break;
                 case "gauge":

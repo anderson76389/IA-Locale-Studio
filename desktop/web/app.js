@@ -1,8 +1,9 @@
-'use strict';const $=id=>document.getElementById(id);let updateWorking=false,updateOffer=null,updateStaged='',updateError='',autoUpdateNext=0,autoUpdateTimer=null,updateCheckError='',checkedVersion='',updateChecking=false;let assistantProfile=null,assistantEdit=null;let hardwareProfile=null,enginePlanning=false,engineAMDChosen=false,resourceInfo=null,resourceLoading=false,resumeWorking=false;let token='',kind='texte',status={},job={},timer=null,threads={},pending=null;const config={texte:['Créer du texte','Discutez avec un modèle local via Ollama.'],code:['Créer du code','Programmez avec un modèle local via Ollama.'],image:['Créer une image','Utilisez un workflow ComfyUI compatible.'],video:['Créer une vidéo','Utilisez un workflow vidéo ComfyUI compatible.'],musique:['Créer de la musique','Utilisez un workflow audio ou musical ComfyUI compatible.']};const textMode=()=>kind==='texte'||kind==='code';const busy=()=>job.state==='running'||job.state==='stopping';async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Studio-Token':token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});const v=await r.json();if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}function msg(v){$('feedback').textContent=v}$('attachment').onchange = controls;
+'use strict';const $=id=>document.getElementById(id);let updateWorking=false,updateOffer=null,updateStaged='',updateError='',autoUpdateNext=0,autoUpdateTimer=null,updateCheckError='',checkedVersion='',updateChecking=false;let assistantProfile=null,assistantEdit=null;let hardwareProfile=null,enginePlanning=false,engineAMDChosen=false,resourceInfo=null,resourceLoading=false,resumeWorking=false;let token='',kind='texte',status={},job={},timer=null,threads={},pending=null;const config={texte:['Créer du texte','Discutez avec un modèle local via Ollama.'],code:['Créer du code','Programmez avec un modèle local via Ollama.'],image:['Créer une image','Utilisez un workflow ComfyUI compatible.'],video:['Créer une vidéo','Utilisez un workflow vidéo ComfyUI compatible.'],musique:['Créer de la musique','Utilisez un workflow audio ou musical ComfyUI compatible.']};const textMode=()=>kind==='texte'||kind==='code';const busy=()=>job.state==='running'||job.state==='stopping';async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Studio-Token':token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});const v=await r.json();if(!r.ok)throw Error(v.error||'HTTP '+r.status);return v}function msg(v){$('feedback').textContent=v}$('attachment').onchange=()=>{syncAttachments();$('attachments').open=false};
 $('copy-result').onclick = async () => {
   try {
     await navigator.clipboard.writeText(lastRawAnswer||$('result').textContent);
-    msg('Résultat copié.');
+    iconOnly($('copy-result'),'check','Copié');
+    setTimeout(()=>iconOnly($('copy-result'),'copy','Copier'),1600);
   } catch {
     window.getSelection().selectAllChildren($('result'));
     msg('Texte sélectionné. Utilisez la commande Copier.');
@@ -18,9 +19,10 @@ function syncWorkshopButtons(){
 function controls(){
   syncWorkshopButtons();
   showIdeas();
-  modelHint();const count = $('attachment').files.length;$('remove-files').hidden=!count;
-  $('attachment-count').textContent = count ? ' (' + count + ')' : '';
-  const available=textMode()?(!status.ollama_error&&!!$('models').value):(!status.comfy_error&&!!status.comfy_stats);const command=textMode()&&isAssistantCommand($('prompt').value);$('models').required=textMode()&&!command;$('generate').disabled=busy()||(!available&&!command);$('stop').disabled=!busy()||job.state==='stopping'||!(Object.keys(config).includes(job.kind)||job.kind==='pull'||job.kind==='engine-install'||job.kind==='comfy-install');$('benchmark').disabled=busy()||!!status.ollama_error||!(status.models||[]).length;$('backup').disabled=busy();$('restore').disabled=busy()||!$('backup-list').value;$('clear').disabled=busy();$('prompt').disabled=busy();$('models').disabled=busy();$('workflow').disabled=busy();$('trusted').disabled=busy();$('pull').disabled=busy()||!!status.ollama_error;$('start-ollama').disabled=busy()||!status.ollama_setup?.can_start;$('install-ollama').disabled=busy()||enginePlanning||!status.ollama_setup?.can_install;$('engine-amd').disabled=busy()||enginePlanning;$('cancel-engine-install').hidden=!(busy()&&job.kind==='engine-install');$('cancel-engine-install').disabled=job.state==='stopping';$('apply-hardware').disabled=busy()||!hardwareProfile?.model_budget||!textMode();for(const key of ['update-check','update-download','update-apply'])$(key).disabled=busy()||updateWorking;renderUpdateBanner();resourceControls();const canContinue=job.state==="stopped"&&job.continuable&&job.kind===kind;$("continue-response").hidden=!canContinue;$("continue-response").disabled=busy()||resumeWorking||!!status.ollama_error;}
+  modelHint();
+  updateSend();
+  syncAttachments();
+  $('stop').disabled=!busy()||job.state==='stopping'||!(Object.keys(config).includes(job.kind)||job.kind==='pull'||job.kind==='engine-install'||job.kind==='comfy-install');$('benchmark').disabled=busy()||!!status.ollama_error||!(status.models||[]).length;$('backup').disabled=busy();$('restore').disabled=busy()||!$('backup-list').value;$('clear').disabled=busy();$('prompt').disabled=busy();$('models').disabled=busy();$('workflow').disabled=busy();$('trusted').disabled=busy();$('pull').disabled=busy()||!!status.ollama_error;$('start-ollama').disabled=busy()||!status.ollama_setup?.can_start;$('install-ollama').disabled=busy()||enginePlanning||!status.ollama_setup?.can_install;$('engine-amd').disabled=busy()||enginePlanning;$('cancel-engine-install').hidden=!(busy()&&job.kind==='engine-install');$('cancel-engine-install').disabled=job.state==='stopping';$('apply-hardware').disabled=busy()||!hardwareProfile?.model_budget||!textMode();for(const key of ['update-check','update-download','update-apply'])$(key).disabled=busy()||updateWorking;renderUpdateBanner();resourceControls();const canContinue=job.state==="stopped"&&job.continuable&&job.kind===kind;$("continue-response").hidden=!canContinue;$("continue-response").disabled=busy()||resumeWorking||!!status.ollama_error;}
 function preference(key,fallback=''){try{return localStorage.getItem('claude-'+key)??fallback}catch{return fallback}}
 function savePreference(key,value){try{localStorage.setItem('claude-'+key,value)}catch{}}
 function candidateVersion(){
@@ -203,7 +205,14 @@ for(const kind of ['skills','plugins'])$(kind+'-import').onchange=async e=>{
   if(await assistantChange({kind,action:'put',name,content,enabled:false}))assistantStatus('Import terminé · élément désactivé jusqu’à validation.')
  }catch(err){assistantStatus(err.message)}
 };
-$('prompt').addEventListener('input',controls);
+function updateSend(){
+ const prompt=$('prompt').value;
+ const command=textMode()&&isAssistantCommand(prompt);
+ const available=textMode()?(!status.ollama_error&&!!$('models').value):(!status.comfy_error&&!!status.comfy_stats);
+ $('models').required=textMode()&&!command;
+ $('generate').disabled=busy()||!prompt.trim()||(!available&&!command);
+}
+$('prompt').addEventListener('input',updateSend);
 $('webui-address').textContent=location.origin+'/';
 $('webui-copy').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+'/');settingButton($('webui-copy'),'check','Lien copié')}catch{assistantStatus('Adresse : '+location.origin+'/')}};
 $('update-auto').checked=preference('auto-updates','true')!=='false';
@@ -316,9 +325,10 @@ for(const id of ['transcript','waiting-question','result','media-preview','files
 const feed=messagesArea;
 function bottom(){feed.scrollTop=feed.scrollHeight}
 function resizePrompt(){
+ if(CSS.supports('field-sizing','content'))return;
  const field=$('prompt');
  field.style.height='auto';
- field.style.height=Math.min(180,Math.max(58,field.scrollHeight))+'px';
+ field.style.height=Math.min(180,Math.max(48,field.scrollHeight))+'px';
 }
 $('prompt').addEventListener('input',resizePrompt);
 $('prompt').addEventListener('keydown',e=>{
@@ -375,6 +385,35 @@ $('save-chat').onclick=()=>{
  link.href=URL.createObjectURL(new Blob([lines.join('\n\n')],{type:'text/plain;charset=utf-8'}));
  link.download='Claude-'+kind+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 };
+let displayedFiles=[];
+function syncAttachments(){
+ const files=Array.from($('attachment').files);
+ if(files.length===displayedFiles.length&&files.every((file,i)=>file===displayedFiles[i]))return;
+ const strip=$('attached');
+ $('attachment-count').textContent=files.length?'('+files.length+')':'';
+ $('remove-files').hidden=!files.length;
+ strip.hidden=!files.length;
+ displayedFiles=files;
+ strip.replaceChildren();
+ files.forEach((file,index)=>{
+  const chip=node('div','','attachment-chip');
+  const label=node('span',file.name);
+  label.title=file.name;
+  const remove=node('button','','quiet');
+  remove.type='button';
+  iconOnly(remove,'close','Retirer '+file.name);
+  remove.onclick=()=>{
+   const selection=new DataTransfer();
+   files.forEach((item,i)=>{if(index!==i)selection.items.add(item)});
+   $('attachment').files=selection.files;
+   syncAttachments();
+   (strip.querySelectorAll('button')[index]||strip.querySelector('button')||$('prompt')).focus();
+  };
+  chip.append(settingIcon('file'),label,remove);
+  strip.append(chip);
+ });
+}
+
 function submitted(j,p,q){
  if(!j)return;
  pending={id:j.id,prompt:p,thread:q.thread};
@@ -399,10 +438,10 @@ form.addEventListener('drop',e=>{
   const files=new DataTransfer();
   for(const file of [...$('attachment').files,...e.dataTransfer.files])files.items.add(file);
   $('attachment').files=files.files;
-  $('attachments').open=true;
+  $('attachments').open=false;
   controls();
 });
-$('remove-files').onclick=()=>{$('attachment').value='';controls()};
+$('remove-files').onclick=()=>{$('attachment').value='';syncAttachments();$('prompt').focus()};
 $('prompt').addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.isComposing&&!e.repeat&&!$('generate').disabled){
     e.preventDefault();form.requestSubmit($('generate'));
@@ -542,7 +581,7 @@ $('source-add').onclick=()=>{
  if(new TextEncoder().encode(combined).length>131072){
    $('source-status').textContent='La demande dépasserait 128 Kio.';return;
  }
- field.value=combined;controls();field.focus();
+ field.value=combined;resizePrompt();updateSend();field.focus();
 };
 $('source-save').onclick=()=>{
  if(!source.value)return;
@@ -571,6 +610,7 @@ function showIdeas() {
   const question=lastQuestion();
   $('retry').hidden=busy()||!textMode()||!question||isAssistantCommand(question);
   document.body.classList.toggle('has-messages',!empty);
+  $('result').classList.toggle('thinking',streaming(job)&&!$('result').textContent);
   $('result').hidden = empty;
   $('copy-result').hidden = busy() || !$('result').textContent;
 }
@@ -582,6 +622,7 @@ function selectKind(k){
       $('ideas').animate([{opacity:.55,transform:'translateX(10px)'},{opacity:1,transform:'none'}],{duration:165,easing:'ease-out'});
   }
   kind=k;
+  $('prompt').placeholder=({texte:'Pose une question…',code:'Décris ton projet…',image:'Décris ton image…',video:'Décris ta scène…',musique:'Décris ta musique…'})[k];
   $('examples').replaceChildren();
   for (const [label, prompt] of examples[k]) {
     const button = document.createElement('button');
@@ -621,7 +662,7 @@ for (const button of $('tabs').querySelectorAll('button')) {
     if (headingTop < chromeBottom) window.scrollTo(0, 0);bottom();
   };
 }
-$('models').onchange=()=>{remember('model.'+kind,$('models').value);controls()};$('clear').onclick=async()=>{if(busy()||resumeWorking)return;if(job.continuable&&job.kind===kind){try{await api('generate/discard',{job_id:job.id,confirmed:true});job.continuable=false;}catch(e){msg(e.message);return}}if(kind==='code')$('source-clear').click();delete threads[kind];transcriptFor(kind,[]);$('attachment').value='';$('prompt').value='';$('files').replaceChildren();$('media-preview').replaceChildren();$('media-preview').hidden=true;$('result').textContent='';resizePrompt();msg('Nouvelle discussion : le contexte précédent est effacé.');controls()};async function refresh(){try{status=await api('status');const model=$('models'),old=model.value;model.replaceChildren();const models=status.models||[];if(!models.length)model.append(new Option('Aucun modèle local détecté',''));for(const m of models)model.append(new Option((m.name||m.model)+' · '+(m.size/1e9).toFixed(1)+' Go',m.name||m.model));if([...model.options].some(o=>o.value===old))model.value=old;restoreChoice(model,'model.'+kind);$('engines').textContent='Ollama '+(status.ollama_error?'indisponible':'joignable')+' · ComfyUI '+(status.comfy_error?'indisponible':'joignable');$('root').textContent='Dossier : '+status.root;const setup=status.ollama_setup||{};$('engine-onboarding').hidden=!status.ollama_error&&!status.comfy_error;$('start-ollama').hidden=!status.ollama_error||!setup.can_start;$('install-ollama').hidden=!status.ollama_error||!setup.can_install;$('engine-amd-option').hidden=!status.ollama_error||!setup.can_install;$('engine-setup-message').textContent=[status.ollama_error?(setup.installed?'Ollama détecté mais non joignable.':'Ollama non détecté. Installez le moteur local.'):null,status.comfy_error?'ComfyUI non joignable. Démarrez votre installation locale pour les ateliers multimédias.':null].filter(Boolean).join(' ');controls();renderComfySetup()}catch(e){$('engines').textContent='Serveur inaccessible';msg(e.message)}}
+$('models').onchange=()=>{remember('model.'+kind,$('models').value);controls()};$('clear').onclick=async()=>{if(preparing||busy()||resumeWorking)return;if(job.continuable&&job.kind===kind){try{await api('generate/discard',{job_id:job.id,confirmed:true});job.continuable=false;}catch(e){msg(e.message);return}}if(kind==='code')$('source-clear').click();delete threads[kind];renderRecent();transcriptFor(kind,[]);$('attachment').value='';$('prompt').value='';$('files').replaceChildren();$('media-preview').replaceChildren();$('media-preview').hidden=true;$('result').textContent='';resizePrompt();msg('');controls();window.scrollTo(0,0);$('prompt').focus({preventScroll:true})};async function refresh(){try{status=await api('status');const model=$('models'),old=model.value;model.replaceChildren();const models=status.models||[];if(!models.length)model.append(new Option('Aucun modèle local détecté',''));for(const m of models)model.append(new Option((m.name||m.model)+' · '+(m.size/1e9).toFixed(1)+' Go',m.name||m.model));if([...model.options].some(o=>o.value===old))model.value=old;restoreChoice(model,'model.'+kind);$('engines').textContent='Ollama '+(status.ollama_error?'indisponible':'joignable')+' · ComfyUI '+(status.comfy_error?'indisponible':'joignable');$('root').textContent='Dossier : '+status.root;const setup=status.ollama_setup||{};$('engine-onboarding').hidden=!status.ollama_error&&!status.comfy_error;$('start-ollama').hidden=!status.ollama_error||!setup.can_start;$('install-ollama').hidden=!status.ollama_error||!setup.can_install;$('engine-amd-option').hidden=!status.ollama_error||!setup.can_install;$('engine-setup-message').textContent=[status.ollama_error?(setup.installed?'Ollama détecté mais non joignable.':'Ollama non détecté. Installez le moteur local.'):null,status.comfy_error?'ComfyUI non joignable. Démarrez votre installation locale pour les ateliers multimédias.':null].filter(Boolean).join(' ');controls();renderComfySetup()}catch(e){$('engines').textContent='Serveur inaccessible';msg(e.message)}}
 function renderHardwareAdvice(){
  const h=hardwareProfile;
  if(h&&!engineAMDChosen&&!busy()&&!enginePlanning)$('engine-amd').checked=(h.gpus||[]).some(g=>g.vendor==='AMD'&&g.dedicated_bytes>=4294967296);
@@ -702,6 +743,7 @@ function renderRecent(){
   const item=document.createElement('button');
   item.textContent=(box.classList.contains('pinned')?'★ ':'')+box.dataset.subject;
   item.title=item.textContent;
+  if(box.dataset.thread===threads[kind])item.setAttribute('aria-current','true');
   item.onclick=()=>{
    if(busy()||!box.isConnected)return;
    $('thread-search').value='';filterHistory();
@@ -728,6 +770,32 @@ for(const [id,glyph] of Object.entries({clear:'compose','library-open':'layers',
 $('settings').append(document.createTextNode('Paramètres'));
 $('settings').title='Paramètres';
 $('history-open').title='Rechercher une discussion (Ctrl K)';
+$('clear').title='Nouvelle discussion (Ctrl Maj O)';
+$('clear').setAttribute('aria-keyshortcuts','Control+Shift+O Meta+Shift+O');
+// Keep the toolbar in place while the user edits options. Constrain the
+// sheet to the space between the composer and the sticky navigation.
+const writer=document.querySelector('.writer');
+function fitSheet(){
+ const sheet=writer.querySelector('details[open] .tool-sheet');
+ if(!sheet)return;
+ const rect=writer.getBoundingClientRect();
+ const mobile=matchMedia('(max-width:760px)').matches;
+ const above=rect.top-(mobile?appHeader:$('tabs')).getBoundingClientRect().bottom-16;
+ const below=(mobile?$('tabs').getBoundingClientRect().top:innerHeight)-rect.bottom-16;
+ sheet.classList.toggle('below',above<210&&below>above);
+ sheet.classList.toggle('compact',Math.max(above,below)<160);
+ sheet.style.maxHeight=Math.max(160,above<210&&below>above?below:above)+'px';
+}
+for(const tool of writer.querySelectorAll('details')){
+ tool.addEventListener('toggle',()=>{
+  if(!tool.open)return;
+  for(const other of writer.querySelectorAll('details[open]'))if(other!==tool)other.open=false;
+  fitSheet();
+ });
+}
+window.addEventListener('resize',fitSheet);
+window.addEventListener('scroll',fitSheet,{passive:true});
+new ResizeObserver(fitSheet).observe(writer);
 const monitor=$('monitor');
 document.addEventListener('click',event=>{
  if(!monitor.contains(event.target))monitor.open=false;
@@ -769,7 +837,15 @@ $('jump-settings').onchange=e=>{
  e.target.value='';
 };
 document.addEventListener('keydown',e=>{
- if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.repeat||document.querySelector('dialog[open]'))return;
+ if(!(e.ctrlKey||e.metaKey)||e.altKey||e.repeat||document.querySelector('dialog[open]'))return;
+ if(e.shiftKey){
+  if(e.key.toLowerCase()==='o'){
+   e.preventDefault();
+   const draft=$('prompt').value||$('attachment').files.length||(kind==='code'&&source.value);
+   if(!draft||confirm('Effacer le brouillon pour commencer une nouvelle discussion ?'))$('clear').click();
+  }
+  return;
+ }
  const target=e.key.toLowerCase()==='k'?'history-open':e.key===','?'settings':null;
  if(target){e.preventDefault();$(target).click()}
 });
@@ -789,7 +865,7 @@ async function outputs(){
   for(const [thread,turns] of groups){
    const box=document.createElement('details'),title=document.createElement('summary');
    title.textContent=new Date(turns[0].date).toLocaleString('fr-FR')+' · '+turns.at(-1).prompt.slice(0,75);
-   box.dataset.subject=turns.at(-1).prompt.slice(0,75);box.append(title);
+   box.dataset.thread=thread;box.dataset.subject=turns.at(-1).prompt.slice(0,75);box.append(title);
    const resume=document.createElement('button');resume.textContent='Ouvrir et reprendre';
    resume.onclick=async()=>{if(busy())return;try{
     const messages=[];
@@ -803,7 +879,7 @@ async function outputs(){
     }
     if(version!==listVersion||busy()||!$('history-panel').open)return;
     $('history-panel').close();
-    threads[category]=thread;
+    threads[category]=thread;renderRecent();
     transcriptFor(category,messages);
     $('attachment').value='';$('files').replaceChildren();$('result').replaceChildren();
     $('media-preview').replaceChildren();$('media-preview').hidden=true;
@@ -848,6 +924,7 @@ function appendDelta(previous,next){
  }
  if(!next.delta)return;
  const follow=atEnd(),target=$('result');
+ if(target.classList.contains('thinking'))target.classList.remove('thinking');
  if(target.childNodes.length===1&&target.firstChild.nodeType===Node.TEXT_NODE)
   target.firstChild.appendData(next.delta);
  else target.append(document.createTextNode(next.delta));
