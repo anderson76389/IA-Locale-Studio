@@ -445,8 +445,10 @@ def run():
                 page.locator('#prompt').fill('Test reprise interrompue')
                 page.locator('#generate').click()
                 expect(page.locator('#result')).to_contain_text('Debut',timeout=15000)
+                expect(page.locator('#tabs button:disabled')).to_have_count(5)
                 page.locator('#stop').click()
                 expect(page.locator('#continue-response')).to_be_visible(timeout=15000)
+                expect(page.locator('#tabs button:disabled')).to_have_count(0)
                 # The consent is explicit and the same original model/prompt
                 # is used, not whatever is now in the editor.
                 page.once('dialog',lambda dialog:dialog.accept())
@@ -491,9 +493,25 @@ def run():
                     page.locator('#prompt').fill(f'{kind} test')
                     page.locator('#generate').click()
                     expect(page.locator('#files')).to_contain_text(f'creation-001.{suffix}', timeout=10000)
+                    expect(page.locator('#state')).to_have_text('Terminé',timeout=10000)
+                    expect(page.locator('#tabs button:disabled')).to_have_count(0)
                     print(f'PASS atelier {kind} avec moteur simulé')
+                # Replay a file arriving before the final history write. Keep
+                # all workshops unavailable until the terminal job is rendered.
+                page.evaluate('''() => {
+                    const finished=job;
+                    if(finished.kind!=='musique'||!finished.files.length)throw Error('Missing media');
+                    render({...finished,state:'running'});
+                    const locked=document.querySelectorAll('#tabs button:disabled').length;
+                    document.querySelector('#tabs button[data-kind=image]').click();
+                    if(locked!==5||kind!=='musique')throw Error('Premature workshop change');
+                    render(finished);
+                }''')
                 page.locator('button[data-kind=image]').click()
+                expect(page.locator('button[data-kind=image]')).to_have_attribute('aria-pressed','true')
                 page.locator('#image-preset-mode').check()
+                expect(page.locator('#image-preset-controls')).to_be_visible()
+                print('PASS ouverture Image après enregistrement Musique')
                 expect(page.locator('#workflow-file-controls')).to_be_hidden()
                 page.locator('#image-checkpoints-refresh').click()
                 expect(page.locator('#image-checkpoint option[value="fixture.safetensors"]')).to_have_count(1)
