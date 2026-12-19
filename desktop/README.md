@@ -1,22 +1,18 @@
-IA LOCALE STUDIO — ÉDITION HORS LIGNE EXPÉRIMENTALE
-25 novembre 2026
+# IA Locale Studio sur Windows et Linux
 
-IMPORTANT : cette édition est un nouveau programme indépendant, et non une mise à
-jour binaire ou une migration de la v0.7.12. Les archives sources de la v0.7.12
-sont restées inaccessibles. Ne supprimez ni ne remplacez votre ancienne version.
-Aucun modèle, moteur Ollama/ComfyUI ni pilote GPU n'est inclus dans cette archive.
+1. [Télécharge le fichier pour ton PC](https://github.com/anderson76389/IA-Locale-Studio/releases/latest) et place-le dans un dossier dédié accessible en écriture.
+2. Windows x64 · lance `IA-Locale-Studio.exe`. Linux x64 · lance `chmod +x IA-Locale-Studio-Linux` puis `./IA-Locale-Studio-Linux`.
+3. Ouvre [localhost:1420](http://localhost:1420) si ton navigateur ne démarre pas. Pour changer le port, utilise `-port 1421`.
+4. Installe ou démarre le moteur local depuis la bibliothèque. Fermer la console arrête le Studio. Un moteur externe peut rester actif.
 
-DÉMARRAGE
-1. Extraire le dossier complet dans Téléchargements, sans écraser l'ancienne version.
-2. Windows x64 : double-cliquer Lancer-Windows.bat ou IA-Locale-Studio.exe.
-   Linux x64 : ./Lancer-Linux.sh (chmod +x IA-Locale-Studio-Linux Lancer-Linux.sh si besoin).
-3. Ouvrir http://localhost:1420/ dans votre navigateur. Le serveur écoute uniquement
-   sur 127.0.0.1. Si Firefox ne s'ouvre pas, saisir l'adresse manuellement.
-4. Si le port est déjà occupé par l'ancienne version, fermer cette dernière ou
-   lancer l'édition de consolidation avec -port 1421. Aucun processus n'est tué.
-5. Fermer la console pour arrêter ce serveur. Les moteurs externes peuvent rester actifs.
+## Importer son propre modèle
 
-MOTEURS RÉELS (à installer séparément)
+Démarre Ollama, ouvre **Bibliothèque de modèles → Importer un fichier GGUF depuis ce PC**, puis sélectionne un GGUF v2 ou v3 complet de 256 Gio maximum. Choisis un nom local disponible et clique sur **Importer**. Le Studio calcule l’empreinte SHA-256, transmet le fichier à Ollama sur la boucle locale et vérifie que le modèle figure dans la liste locale. Sélectionne-le dans Texte ou Code.
+
+Garde le navigateur ouvert pendant la copie. Prévois jusqu’à deux fois la taille du fichier en espace libre en plus de l’original. Le Studio supprime la copie temporaire en fin de tâche. Ollama peut conserver des données en cache après un échec. La prise en charge du modèle dépend de la version d’Ollama et de la mémoire disponible.
+
+## Moteurs locaux
+
 Texte / Code : Ollama local à http://127.0.0.1:11434 avec un modèle GGUF déjà installé.
 Seuls les modèles locaux GGUF détectés sont affichés. Le moteur doit être démarré.
 La génération en flux utilise /api/chat ; le code généré n'est jamais exécuté.

@@ -1,9 +1,44 @@
 package fr.ialocale.mobile;
+
 import java.io.*;
-import java.nio.file.*;
+import java.nio.file.Files;
 import java.util.*;
+
 public class ModelFilesTest {
- static void check(boolean b){if(!b)throw new AssertionError();}
- static void rejected(byte[] bytes,File d,boolean cancel) throws Exception {int before=d.list().length;try{ModelFiles.copy(new ByteArrayInputStream(bytes),d,()->cancel);throw new AssertionError("acceptation erronee");}catch(IOException expected){}check(d.list().length==before);}
- public static void main(String[] a)throws Exception{File d=Files.createTempDirectory("gguf-test").toFile();byte[] valid=new byte[64];System.arraycopy(new byte[]{'G','G','U','F'},0,valid,0,4);File f=ModelFiles.copy(new ByteArrayInputStream(valid),d,()->false);check(Arrays.equals(valid,Files.readAllBytes(f.toPath())));System.out.println("OK copie exacte");rejected(new byte[64],d,false);System.out.println("OK refus non GGUF");rejected(Arrays.copyOf(valid,8),d,false);System.out.println("OK refus fichier trop court");rejected(valid,d,true);System.out.println("OK annulation sans reste");File g=ModelFiles.copy(new ByteArrayInputStream(valid),d,()->false);check(f.equals(g)&&d.list().length==1);System.out.println("OK doublon évité");}
+    static void check(boolean b) { if(!b)throw new AssertionError(); }
+    static void rejected(byte[] bytes,File dir,boolean cancel,long size) throws Exception {
+        int before=dir.list().length;
+        try {
+            ModelFiles.copy(new ByteArrayInputStream(bytes),dir,()->cancel,size,p->{});
+            throw new AssertionError("Fichier invalide accepté");
+        } catch(IOException expected) { check(dir.list().length==before); }
+    }
+    public static void main(String[] args) throws Exception {
+        File dir=Files.createTempDirectory("gguf-test").toFile();
+        byte[] valid=new byte[300000];
+        System.arraycopy(new byte[]{'G','G','U','F',3,0,0,0,1},0,valid,0,9);
+        List<Integer> events=new ArrayList<>();
+        File f=ModelFiles.copy(new ByteArrayInputStream(valid),dir,()->false,valid.length,events::add);
+        check(Arrays.equals(valid,Files.readAllBytes(f.toPath())));
+        check(events.size()==3 && events.get(0)>0 && events.get(2)==99);
+        rejected(new byte[64],dir,false,64);
+        rejected(Arrays.copyOf(valid,8),dir,false,-1);
+        rejected(Arrays.copyOf(valid,24),dir,false,-1);
+        rejected(valid,dir,true,-1);
+        rejected(valid,dir,false,valid.length+1);
+        rejected(valid,dir,false,valid.length-1);
+        rejected(valid,dir,false,Long.MAX_VALUE);
+        byte[] bad=valid.clone();
+        bad[4]=1;
+        rejected(bad,dir,false,-1);
+        bad[4]=3;
+        bad[8]=0;
+        rejected(bad,dir,false,-1);
+        File g=ModelFiles.copy(new ByteArrayInputStream(valid),dir,()->false,-1,p->{});
+        check(f.equals(g)&&dir.list().length==1);
+        check(ModelFiles.standalone("Qwen-Q4_K_M.GGUF"));
+        check(!ModelFiles.standalone("mmproj-F16.gguf"));
+        check(!ModelFiles.standalone("example-00001-of-00002.GGUF"));
+        System.out.println("OK import GGUF, progression, taille, en-tête, stockage, annulation et doublons");
+    }
 }

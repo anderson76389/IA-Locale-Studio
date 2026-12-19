@@ -16,13 +16,66 @@ function syncWorkshopButtons(){
     if(tab.disabled!==locked)tab.disabled=locked;
   }
 }
+let uploadingGGUF=false;
+function ggufControls(){
+  const locked=uploadingGGUF||busy();
+  $('gguf-file').disabled=locked;
+  $('gguf-name').disabled=locked;
+  $('gguf-import').disabled=locked||!token||!!status.ollama_error||!$('gguf-file').files.length;
+  $('gguf-cancel').hidden=!(busy()&&job.kind==='gguf');
+  $('gguf-cancel').disabled=job.state==='stopping';
+}
+$('gguf-cancel').onclick=()=>$('stop').click();
+$('gguf-file').onchange=()=>{
+  const file=$('gguf-file').files[0];
+  $('gguf-name').value=file?file.name.replace(/\.gguf$/i,'').toLowerCase()
+    .replace(/[^a-z0-9_-]+/g,'-').replace(/^[-_]+/,'').slice(0,63):'';
+  $('gguf-feedback').textContent=file?(file.size/1073741824).toFixed(2)+' Gio · '+(status.ollama_error?'Démarrez Ollama pour importer.':'Prêt à vérifier le fichier.'):'';
+  ggufControls();
+};
+$('gguf-form').onsubmit=async e=>{
+  e.preventDefault();
+  const file=$('gguf-file').files[0],name=$('gguf-name').value.trim().toLowerCase();
+  if(!file||busy()||uploadingGGUF)return;
+  const feedback=$('gguf-feedback');
+  uploadingGGUF=true;
+  ggufControls();
+  try{
+    if(!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(name)||/cloud|\.\./.test(name))
+      throw Error('Choisissez un nom simple en lettres et chiffres, sans espace ni « cloud ».');
+    if((status.models||[]).some(m=>(m.name||m.model).toLowerCase().replace(/:latest$/,'')===name))
+      throw Error('Ce nom existe déjà dans Ollama. Choisissez un autre nom.');
+    if(!/\.gguf$/i.test(file.name)||/mmproj|-\d{5}-of-\d{5}\.gguf$/i.test(file.name))
+      throw Error('Sélectionnez un GGUF complet, sans fichier de projection ni partie numérotée.');
+    if(file.size<=24||file.size>256*1073741824)throw Error('Fichier incomplet ou supérieur à 256 Gio.');
+    const header=new DataView(await file.slice(0,24).arrayBuffer());
+    if(header.getUint32(0)!==0x47475546||![2,3].includes(header.getUint32(4,true))||
+       !(header.getUint32(8)||header.getUint32(12)))throw Error('Un modèle GGUF v2 ou v3 avec ses poids est requis.');
+    feedback.textContent='Vérification du fichier sur ce PC…';
+    schedulePoll(250);
+    const response=await fetch('/api/gguf?model='+encodeURIComponent(name),{
+      method:'POST',headers:{'X-Studio-Token':token,'Content-Type':'application/octet-stream'},body:file
+    });
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||'Import impossible.');
+  }catch(error){feedback.textContent=error.message}
+  finally{uploadingGGUF=false;ggufControls();schedulePoll(0)}
+};
+function renderGGUF(j,changed){
+  $('gguf-feedback').textContent=[j.text,j.progress,j.error].filter(Boolean).join(' · ')||'Import en cours…';
+  if(changed&&!busy()){
+    if(j.state==='done')$('gguf-form').reset();
+    refresh();
+  }
+}
 function controls(){
+  ggufControls();
   syncWorkshopButtons();
   showIdeas();
   modelHint();
   updateSend();
   syncAttachments();
-  $('stop').disabled=!busy()||job.state==='stopping'||!(Object.keys(config).includes(job.kind)||job.kind==='pull'||job.kind==='engine-install'||job.kind==='comfy-install');$('benchmark').disabled=busy()||!!status.ollama_error||!(status.models||[]).length;$('backup').disabled=busy();$('restore').disabled=busy()||!$('backup-list').value;$('clear').disabled=busy();$('prompt').disabled=busy();$('models').disabled=busy();$('workflow').disabled=busy();$('trusted').disabled=busy();$('pull').disabled=busy()||!!status.ollama_error;$('start-ollama').disabled=busy()||!status.ollama_setup?.can_start;$('install-ollama').disabled=busy()||enginePlanning||!status.ollama_setup?.can_install;$('engine-amd').disabled=busy()||enginePlanning;$('cancel-engine-install').hidden=!(busy()&&job.kind==='engine-install');$('cancel-engine-install').disabled=job.state==='stopping';$('apply-hardware').disabled=busy()||!hardwareProfile?.model_budget||!textMode();for(const key of ['update-check','update-download','update-apply'])$(key).disabled=busy()||updateWorking;renderUpdateBanner();resourceControls();const canContinue=job.state==="stopped"&&job.continuable&&job.kind===kind;$("continue-response").hidden=!canContinue;$("continue-response").disabled=busy()||resumeWorking||!!status.ollama_error;}
+  $('stop').disabled=!busy()||job.state==='stopping'||!(Object.keys(config).includes(job.kind)||job.kind==='pull'||job.kind==='gguf'||job.kind==='engine-install'||job.kind==='comfy-install');$('benchmark').disabled=busy()||!!status.ollama_error||!(status.models||[]).length;$('backup').disabled=busy();$('restore').disabled=busy()||!$('backup-list').value;$('clear').disabled=busy();$('prompt').disabled=busy();$('models').disabled=busy();$('workflow').disabled=busy();$('trusted').disabled=busy();$('pull').disabled=busy()||!!status.ollama_error;$('start-ollama').disabled=busy()||!status.ollama_setup?.can_start;$('install-ollama').disabled=busy()||enginePlanning||!status.ollama_setup?.can_install;$('engine-amd').disabled=busy()||enginePlanning;$('cancel-engine-install').hidden=!(busy()&&job.kind==='engine-install');$('cancel-engine-install').disabled=job.state==='stopping';$('apply-hardware').disabled=busy()||!hardwareProfile?.model_budget||!textMode();for(const key of ['update-check','update-download','update-apply'])$(key).disabled=busy()||updateWorking;renderUpdateBanner();resourceControls();const canContinue=job.state==="stopped"&&job.continuable&&job.kind===kind;$("continue-response").hidden=!canContinue;$("continue-response").disabled=busy()||resumeWorking||!!status.ollama_error;}
 function preference(key,fallback=''){try{return localStorage.getItem('claude-'+key)??fallback}catch{return fallback}}
 function savePreference(key,value){try{localStorage.setItem('claude-'+key,value)}catch{}}
 function candidateVersion(){
@@ -896,7 +949,7 @@ async function outputs(){
   filterHistory();renderRecent();
  }catch(e){if(version===listVersion)$('outputs').textContent=e.message}
 }
-function render(j){const follow=atEnd(),readingY=feed.scrollTop;const changed=j.id!==job.id||j.state!==job.state||JSON.stringify(j.files)!==JSON.stringify(job.files);job=j;if(j.kind==='resources'){if(changed||busy())$('resource-feedback').textContent=[j.text,j.error].filter(Boolean).join(' — ')||'Libération mémoire…';controls();if(changed&&!busy()){refreshResources();observer()}return;}const labels={running:'En cours',stopping:'Arrêt demandé',done:'Terminé',error:'Erreur',stopped:'Attente arrêtée'};$('state').textContent=labels[j.state]||'Prêt';if(changed||busy()){
+function render(j){const follow=atEnd(),readingY=feed.scrollTop;const changed=j.id!==job.id||j.state!==job.state||JSON.stringify(j.files)!==JSON.stringify(job.files);job=j;if(j.kind==='gguf'){renderGGUF(j,changed);controls();return}if(j.kind==='resources'){if(changed||busy())$('resource-feedback').textContent=[j.text,j.error].filter(Boolean).join(' — ')||'Libération mémoire…';controls();if(changed&&!busy()){refreshResources();observer()}return;}const labels={running:'En cours',stopping:'Arrêt demandé',done:'Terminé',error:'Erreur',stopped:'Attente arrêtée'};$('state').textContent=labels[j.state]||'Prêt';if(changed||busy()){
 
  const answer=[j.text,j.error].filter(Boolean).join('\n\n');
  if(j.state==='done'&&['texte','code'].includes(j.kind))formatAnswer($('result'),answer);

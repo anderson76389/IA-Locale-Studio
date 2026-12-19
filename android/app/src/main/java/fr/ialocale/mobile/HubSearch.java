@@ -53,7 +53,7 @@ final class HubSearch {
             JSONObject item = files.getJSONObject(i);
             String path = item.getString("rfilename");
             String lower = path.toLowerCase(Locale.ROOT);
-            if (!lower.endsWith(".gguf") || lower.contains("mmproj") || lower.matches(".*-\\d{5}-of-\\d{5}\\.gguf")) continue;
+            if (!lower.endsWith(".gguf") || !ModelFiles.standalone(lower)) continue;
             JSONObject lfs = item.optJSONObject("lfs");
             if (lfs == null) continue;
             String digest = lfs.optString("sha256");
@@ -61,6 +61,7 @@ final class HubSearch {
             if (!digest.matches("[0-9a-f]{64}") || size < 24) continue;
             models.add(new ModelCatalog(path, "", size, revision, digest, repository, Uri.encode(path, "/")));
         }
+        models.sort(java.util.Comparator.comparingLong(model -> model.bytes));
         return models.toArray(new ModelCatalog[0]);
     }
 }

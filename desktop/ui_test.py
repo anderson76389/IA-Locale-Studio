@@ -2,7 +2,15 @@
 import http.server, threading, json, subprocess, tempfile, time, urllib.request, pathlib, sys
 from playwright.sync_api import expect, sync_playwright
 import os
+import hashlib
+import struct
+
+GGUF = struct.pack('<4sIQQ', b'GGUF', 3, 1, 1) + bytes(100)
+DIGEST = 'sha256:' + hashlib.sha256(GGUF).hexdigest()
+
 class Engine(http.server.BaseHTTPRequestHandler):
+    imported=False
+    uploaded=False
     submitted=[]
     resident=True
     memory_releases=[]
@@ -14,7 +22,11 @@ class Engine(http.server.BaseHTTPRequestHandler):
     def send(self,data):
         self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(json.dumps(data).encode())
     def do_GET(self):
-        if self.path=='/api/tags':self.send({'models':[{'name':'local:1','size':4000000000,'details':{'format':'gguf'}}]})
+        if self.path=='/api/tags':
+            models=[{'name':'local:1','size':4000000000,'details':{'format':'gguf'}}]
+            if Engine.imported:
+                models.append({'name':'test-q4:latest','size':len(GGUF),'details':{'format':'gguf'}})
+            self.send({'models':models})
         elif self.path=='/system_stats':self.send({'system':{},'devices':[]})
         elif self.path=='/api/ps':self.send({'models':[{'name':'local:1','size':4000000000,'size_vram':3000000000}] if Engine.resident else []})
         elif self.path=='/queue':self.send({'queue_running':[],'queue_pending':[]})
@@ -37,7 +49,18 @@ class Engine(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith('/view?'): self.send_response(200);self.end_headers();self.wfile.write(b'test media bytes')
         else:self.send_error(404)
     def do_POST(self):
-        data=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))))
+        raw=self.rfile.read(int(self.headers.get('Content-Length',0)))
+        if self.path=='/api/blobs/'+DIGEST:
+            assert raw==GGUF
+            Engine.uploaded=True
+            self.send_response(201);self.end_headers()
+            return
+        data=json.loads(raw)
+        if self.path=='/api/create':
+            assert Engine.uploaded and data['model']=='test-q4' and data['files']=={'model.gguf':DIGEST}
+            Engine.imported=True
+            self.send({'status':'success'})
+            return
         if self.path=='/api/chat':
             messages=data.get('messages',[])
             last=messages[-1].get('content','') if messages else ''
@@ -67,6 +90,25 @@ class Engine(http.server.BaseHTTPRequestHandler):
             assert data=={'unload_models':True,'free_memory':True}
             Engine.memory_releases.append('comfy');self.send_response(200);self.end_headers()
         else:self.send_error(404)
+def import_gguf(page):
+    page.click('#library-open')
+    page.click('#gguf-panel summary')
+    feedback=page.locator('#gguf-feedback')
+    def upload(name,blob):
+        page.locator('#gguf-file').set_input_files({'name':name,'mimeType':'application/octet-stream','buffer':blob})
+        page.click('#gguf-import')
+    upload('bad.gguf',bytes(124))
+    expect(feedback).to_contain_text('v2 ou v3')
+    upload('part-00002-of-00003.gguf',GGUF)
+    expect(feedback).to_contain_text('GGUF complet')
+    assert not Engine.uploaded
+    upload('Test Q4.gguf',GGUF)
+    expect(feedback).to_contain_text('Modèle disponible',timeout=15000)
+    expect(page.locator('#models option[value="test-q4:latest"]')).to_have_count(1)
+    upload('Test Q4.gguf',GGUF)
+    expect(feedback).to_contain_text('existe déjà')
+    print('PASS import GGUF via le navigateur, fichier invalide, partie numérotée, sélection et doublon')
+
 def wait_url(url):
     for _ in range(100):
         try:
@@ -684,6 +726,9 @@ def run():
                 page.locator('#memory-clear').click()
                 expect(page.locator('#memory-items')).to_contain_text('Aucun élément')
                 print('PASS thèmes clair/sombre/OLED, mémoire persistante et calculatrice locale')
-                page.locator('#backup').click();expect(page.locator('#maintenance')).to_contain_text('Sauvegarde vérifiée', timeout=10000);page.locator('#backup-list option').nth(1).wait_for(state='attached', timeout=10000);page.locator('#backup-list').select_option(index=1);page.locator('#restore').click();expect(page.locator('#maintenance')).to_contain_text('Restauration vérifiée', timeout=10000);print('PASS sauvegarde/restauration via interface');assert not errors,errors;print('PASS aucune erreur JavaScript non interceptée');browser.close()
+                page.locator('#backup').click();expect(page.locator('#maintenance')).to_contain_text('Sauvegarde vérifiée', timeout=10000);page.locator('#backup-list option').nth(1).wait_for(state='attached', timeout=10000);page.locator('#backup-list').select_option(index=1);page.locator('#restore').click();expect(page.locator('#maintenance')).to_contain_text('Restauration vérifiée', timeout=10000);print('PASS sauvegarde/restauration via interface')
+                page.locator('#close').click()
+                import_gguf(page)
+                assert not errors,errors;print('PASS aucune erreur JavaScript non interceptée');browser.close()
         finally:server.terminate();server.wait(timeout=5);engine.shutdown()
 if __name__=='__main__':run()
