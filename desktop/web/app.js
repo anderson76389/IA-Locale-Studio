@@ -8,7 +8,15 @@ $('copy-result').onclick = async () => {
     msg('Texte sélectionné. Utilisez la commande Copier.');
   }
 };
+function syncWorkshopButtons(){
+  // Output files can arrive while the history entry is still being saved.
+  const locked=preparing||busy();
+  for(const tab of $('tabs').querySelectorAll('button[data-kind]')){
+    if(tab.disabled!==locked)tab.disabled=locked;
+  }
+}
 function controls(){
+  syncWorkshopButtons();
   showIdeas();
   modelHint();const count = $('attachment').files.length;$('remove-files').hidden=!count;
   $('attachment-count').textContent = count ? ' (' + count + ')' : '';
@@ -877,7 +885,7 @@ async function poll(){
  }
 }
 async function start(path,body){try{msg('');const j=await api(path,body);render(j);if(streaming(j))schedulePoll(0);return j}catch(e){msg(e.message);if(path!=='generate')$('maintenance').textContent=e.message}}
-$('generate-form').onsubmit=async e=>{e.preventDefault();if(busy()||preparing)return;preparing=true;try{const p=$('prompt').value,q={kind,prompt:p,residency:Number($('residency').value),model:$('models').value,context:Number($('context').value),tokens:Number($('tokens').value),trusted:$('trusted').checked,thread:threads[kind]||''};if(textMode()&&isAssistantCommand(p)){const j=await start('assistant/command',{kind,prompt:p,thread:q.thread});submitted(j,p,q);return}if(textMode()){try{await attachFiles(q)}catch(err){msg(err.message);return}}if(!textMode()){if(kind==='musique'&&$('image-preset-mode').checked&&$('music-style').value)q.prompt=$('music-style').value+' · '+q.prompt;try{q.workflow=await selectedMediaWorkflow(q)}catch(e){msg(e.message);return}}const j=await start('generate',q);submitted(j,p,q)}finally{preparing=false}};$('continue-response').onclick=async()=>{
+$('generate-form').onsubmit=async e=>{e.preventDefault();if(busy()||preparing)return;preparing=true;syncWorkshopButtons();try{const p=$('prompt').value,q={kind,prompt:p,residency:Number($('residency').value),model:$('models').value,context:Number($('context').value),tokens:Number($('tokens').value),trusted:$('trusted').checked,thread:threads[kind]||''};if(textMode()&&isAssistantCommand(p)){const j=await start('assistant/command',{kind,prompt:p,thread:q.thread});submitted(j,p,q);return}if(textMode()){try{await attachFiles(q)}catch(err){msg(err.message);return}}if(!textMode()){if(kind==='musique'&&$('image-preset-mode').checked&&$('music-style').value)q.prompt=$('music-style').value+' · '+q.prompt;try{q.workflow=await selectedMediaWorkflow(q)}catch(e){msg(e.message);return}}const j=await start('generate',q);submitted(j,p,q)}finally{preparing=false;syncWorkshopButtons()}};$('continue-response').onclick=async()=>{
  if(busy()||preparing||resumeWorking||job.state!=='stopped'||!job.continuable||job.kind!==kind)return;
  if(!confirm('Continuer la réponse avec la demande et le modèle d’origine ? Une nouvelle inférence locale reprend le texte déjà obtenu ; ce n’est pas une restauration exacte du calcul.'))return;
  resumeWorking=true;preparing=true;controls();
@@ -1043,11 +1051,11 @@ async function attachFiles(q){
 }
 $('offline-test').onclick=async()=>{
  if(busy()||preparing)return;
- preparing=true;
+ preparing=true;syncWorkshopButtons();
  try{
   const prompts={image:'Un paysage de montagne au lever du soleil',video:'A gentle camera movement over a mountain landscape',musique:'Soft instrumental piano melody'};
   const q={kind,model:$('models').value,prompt:prompts[kind]||'Réponds simplement OK.',tokens:64,context:2048,trusted:$('trusted').checked};
   if(!textMode())q.workflow=await selectedMediaWorkflow(q);
   const j=await start('generate',q);if(j)pending={id:j.id,prompt:q.prompt};
- }catch(e){msg(e.message)}finally{preparing=false}
+ }catch(e){msg(e.message)}finally{preparing=false;syncWorkshopButtons()}
 };
