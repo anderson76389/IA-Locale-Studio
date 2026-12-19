@@ -33,23 +33,38 @@ public final class MainActivity extends Activity {
     private volatile int streamInterval=180;
     private long previewRevision;
     private ScrollView chatScroll;
-    private boolean fingerOnChat;
+    private boolean fingerOnChat,scrollLogged;
+    private final InferencePolicy.Motion motion=new InferencePolicy.Motion();
+    private boolean constrainedCpu;
+    private void prioritizeScroll(){
+        if(activeStream!=null&&motion.moved(android.os.SystemClock.uptimeMillis()))
+            reserveFrameNative(48);
+    }
     private long scrollEpoch;
     private android.view.ViewTreeObserver.OnPreDrawListener scrollFollow;
     private ResponseBuffer activeStream;
     private TextView liveAnswer;
-    private boolean streamShown;
+    private boolean streamShown,unreadOffscreen;
+    private final android.graphics.Rect visibleAnswer=new android.graphics.Rect();
     private final Runnable expireCache = this::releaseModelSoon;
     // Post from the worker straight to the main choreographer. Merge chunks
     // until the next display frame instead of forcing an extra layout mid-frame.
     private final android.view.Choreographer frames=android.view.Choreographer.getInstance();
-    private final android.view.Choreographer.FrameCallback streamTick=frameTime->{
+    private final android.view.Choreographer.FrameCallback streamTick=this::streamFrame;
+    private void streamFrame(long frameTime){
+        long now=android.os.SystemClock.uptimeMillis();
+        long delay=motion.delay(now);
+        if(delay>0&&foreground&&activeStream!=null&&!isDestroyed()){
+            // Keep the single pending callback and all unread UTF-8 fragments.
+            frames.postFrameCallbackDelayed(streamTick,delay);
+            return;
+        }
         streamScheduled.set(false);
         if(foreground && activeStream!=null && !isDestroyed()){
-            lastStreamDelivery=android.os.SystemClock.uptimeMillis();
+            lastStreamDelivery=now;
             drainStream();
         }
-    };
+    }
 
     // Called from JNI's worker via ResponseBuffer. No polling and at most
     // one pending UI delivery, even if rendering is temporarily delayed.
@@ -312,6 +327,8 @@ public final class MainActivity extends Activity {
     private TextView addQuestion(String text){return addQuestion(text,-1);}
     private TextView addQuestion(String text,int index){
         TextView question=label(text,chatSize()-1);
+        question.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        question.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
         question.setTextIsSelectable(true);
         question.setPadding(dp(16),dp(10),dp(16),dp(10));
         question.setBackground(MobileChrome.round(this,24,MobileChrome.SELECTED));
@@ -376,7 +393,7 @@ public final class MainActivity extends Activity {
 
     private TextView addAnswer(String text,String question,int index){
         TextView answer=label("",chatSize());
-        answer.setTextIsSelectable(true);
+        if(!text.isEmpty())answer.setTextIsSelectable(true);
         answer.setLineSpacing(dp(4),1);
         answer.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
         answer.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
@@ -479,7 +496,8 @@ public final class MainActivity extends Activity {
     }
 
     private void followBottom(boolean follow){
-        if(!follow||chatScroll==null||fingerOnChat||scrollFollow!=null)return;
+        if(!follow||chatScroll==null||fingerOnChat||scrollFollow!=null
+                ||motion.delay(android.os.SystemClock.uptimeMillis())>0)return;
         long epoch=scrollEpoch;
         scrollFollow=()->{
             clearFollow();
@@ -488,20 +506,27 @@ public final class MainActivity extends Activity {
             return true;
         };
         chatScroll.getViewTreeObserver().addOnPreDrawListener(scrollFollow);
-        chatScroll.invalidate();
+        // A live append already schedules a traversal.
+        if(activeStream==null&&!chatScroll.isLayoutRequested())chatScroll.invalidate();
     }
 
     private void drainStream(){
         if(activeStream==null || liveAnswer==null || cancelled.get())return;
+        boolean follow=nearBottom();
+        // Keep unseen fragments in the existing buffer rather than remeasure
+        // the conversation when its reader is several messages above the reply.
+        unreadOffscreen=!follow&&!liveAnswer.getLocalVisibleRect(visibleAnswer);
+        if(unreadOffscreen)return;
         String chunk=activeStream.take();
         if(chunk==null)return;
-        boolean follow=nearBottom();
+        if(constrainedCpu)reserveFrameNative(14);
+        int lines=liveAnswer.getLineCount();
         liveAnswer.append(chunk);
         if(!streamShown){
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
         }
-        followBottom(follow);
+        if(liveAnswer.isLayoutRequested()||lines!=liveAnswer.getLineCount())followBottom(follow);
     }
 
     private void endStream(){
@@ -510,6 +535,7 @@ public final class MainActivity extends Activity {
         streamScheduled.set(false);
         if(liveAnswer!=null)liveAnswer.setTextIsSelectable(true);
         activeStream=null;
+        unreadOffscreen=false;motion.reset();
         liveAnswer=null;
     }
 
@@ -808,6 +834,7 @@ public final class MainActivity extends Activity {
     private static native byte[] generateNative(String path, byte[] input, int maxTokens, int threads, int batch, int poll, int snapshotMs, String grammar, String cacheKey, boolean keepModel, ResponseBuffer listener);
     private static native void releaseNativeCache();
     private static native void resetStop();
+    private static native void reserveFrameNative(int millis);
     private static native void stopNative();
     private int dp(int x){return (int)(getResources().getDisplayMetrics().density*x+.5f);}
     private TextView label(String text,int size){
@@ -824,7 +851,8 @@ public final class MainActivity extends Activity {
         try{System.loadLibrary("ialocale");nativeReady=true;}catch(LinkageError e){nativeReady=false;}
         conversations=new Conversations(this);String previous=getPreferences(0).getString("model","");if(!previous.isEmpty()){File f=new File(getFilesDir(),"models/"+new File(previous).getName());if(f.isFile()) model=f;}
         activitySurface=new FrameLayout(this);
-        activitySurface.setBackgroundColor(MobileChrome.BACKGROUND);
+        // The window paints the opaque theme once, including the system insets.
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(MobileChrome.BACKGROUND));
         SwipeNavigation.Surface screen = new SwipeNavigation.Surface(this);
         chatSurface=screen;
         activitySurface.addView(screen,new FrameLayout.LayoutParams(-1,-1));
@@ -836,7 +864,6 @@ public final class MainActivity extends Activity {
                 moveDrawer(drawerWidth*ratio);settleHistory(ratio>=.5f);
             }
         });
-        screen.setBackgroundColor(MobileChrome.BACKGROUND);
         screen.setPadding(0,dp(2),0,dp(2));
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         LinearLayout header = new LinearLayout(this);
@@ -888,7 +915,22 @@ public final class MainActivity extends Activity {
         modelLabel.setFocusable(true);
         modelLabel.setSingleLine();
         modelLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new ScrollView(this){
+            // Selectable children can consume DOWN. Observe dispatch without
+            // stealing selection, clicks, nested scrolling or CANCEL.
+            @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+                int action=event.getActionMasked();
+                if(action==android.view.MotionEvent.ACTION_DOWN){
+                    scrollLogged=false;
+                    fingerOnChat=true;scrollEpoch++;clearFollow();
+                    prioritizeScroll();
+                }
+                boolean handled=super.dispatchTouchEvent(event);
+                if(!handled||action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL)
+                    fingerOnChat=false;
+                return handled;
+            }
+        };
         chatScroll=scroll;
         scroll.setVerticalScrollBarEnabled(false);
         screen.gestures((x,y)->!busy&&!loadingConversation&&drawer==null&&SwipeNavigation.contains(chatScroll,x,y)&&!SwipeNavigation.contains(videoPreview,x,y),
@@ -930,15 +972,6 @@ public final class MainActivity extends Activity {
                     chatDragToHistory=false;chatDragDestination=null;
                 }
             });
-        scroll.setOnTouchListener((v,event)->{
-            int action=event.getActionMasked();
-            if(action==android.view.MotionEvent.ACTION_DOWN){
-                fingerOnChat=true;scrollEpoch++;clearFollow();
-            }else if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL){
-                fingerOnChat=false;
-            }
-            return false;
-        });
         scroll.setFillViewport(true);
         LinearLayout root = column();
         root.setPadding(dp(12),dp(10),dp(12),dp(10));
@@ -956,7 +989,17 @@ public final class MainActivity extends Activity {
         jumpParams.bottomMargin=dp(6);
         readingPane.addView(newest,jumpParams);
         Runnable updateJump=()->newest.setVisibility(nearBottom()?View.INVISIBLE:View.VISIBLE);
-        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->updateJump.run());
+        scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
+            if(activeStream!=null&&y!=oldY&&(fingerOnChat||motion.delay(android.os.SystemClock.uptimeMillis())>0)){
+                prioritizeScroll();
+                if(fingerOnChat&&!scrollLogged){
+                    scrollLogged=true;
+                    android.util.Log.d("ClaudeUI","chat scrolled during inference");
+                }
+            }
+            if(unreadOffscreen)signalStream();
+            updateJump.run();
+        });
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());
         scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());
         screen.addView(readingPane,new LinearLayout.LayoutParams(-1,0,1));
@@ -2365,6 +2408,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop(){
         foreground=false;unregisterUpdateNetwork();
+        fingerOnChat=false;motion.reset();
         frames.removeFrameCallback(streamTick);streamScheduled.set(false);
         clearFollow();
         if(player!=null){player.release();player=null;}
@@ -2480,6 +2524,8 @@ public final class MainActivity extends Activity {
         if(buffer!=null){
             lastStreamDelivery=-1;
             streamInterval=policy.snapshotMs;
+            motion.reset();scrollLogged=false;
+            constrainedCpu=Runtime.getRuntime().availableProcessors()<=4;
             activeStream=buffer;
             liveAnswer=pendingAnswer;
             liveAnswer.setTextIsSelectable(false);
@@ -2514,7 +2560,7 @@ public final class MainActivity extends Activity {
                 CharSequence formatted=test?answer:formatReply(answer);
                 runOnUiThread(()->{
                     if(isDestroyed())return;
-                    boolean follow=nearBottom();
+                    boolean follow=nearBottom()&&motion.delay(android.os.SystemClock.uptimeMillis())==0;
                     endStream();
                     if(!test){
                         thread=nextThread;
@@ -2543,6 +2589,7 @@ public final class MainActivity extends Activity {
         if(pauseTransfer!=null&&pauseTransfer.getVisibility()==View.VISIBLE&&!cancelled.get())pauseModel.set(true);
         cancelled.set(true);
         foreground=false;unregisterUpdateNetwork();
+        fingerOnChat=false;motion.reset();
         if(drawer!=null)closeHistoryNow();
         if(chatScroll!=null)chatScroll.animate().cancel();
         closeWebServer();

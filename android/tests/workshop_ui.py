@@ -41,7 +41,7 @@ def reset_frames():
 
 
 def record_phase(name):
-    gfx=adb("shell","dumpsys","gfxinfo",PACKAGE)
+    gfx=adb("shell","dumpsys","gfxinfo",PACKAGE,"framestats")
     mem=adb("shell","dumpsys","meminfo",PACKAGE)
     (METRICS/(name+"-frames.txt")).write_text(gfx,encoding="utf-8")
     (METRICS/(name+"-memory.txt")).write_text(mem,encoding="utf-8")
@@ -52,7 +52,8 @@ def record_phase(name):
             "janky_frames":int(jank.group(1)) if jank else None,
             "janky_percent":float(jank.group(2)) if jank else None,
             "pss_kib":int(pss.group(1)) if pss else None}
-    for key,label in (("p95_ms","95th percentile"),("p99_ms","99th percentile"),
+    for key,label in (("median_ms","50th percentile"),("p90_ms","90th percentile"),
+                      ("p95_ms","95th percentile"),("p99_ms","99th percentile"),
                       ("slow_ui","Number Slow UI thread"),("slow_draw","Number Slow issue draw commands"),
                       ("high_input_latency","Number High input latency")):
         metric=re.search(r"^"+re.escape(label)+r":\s*(\d+)",gfx,re.MULTILINE)
@@ -518,28 +519,110 @@ print("PASS : suppression de la discussion de test")
 import sqlite3
 import tempfile
 assert adb("shell","getprop","ro.kernel.qemu").strip()=="1" or adb("shell","getprop","ro.boot.qemu").strip()=="1", "Fixture must never run on a physical device"
+def start_fixture():
+    with tempfile.TemporaryDirectory() as tmp:
+        dbpath=Path(tmp)/"legacy.db"
+        with sqlite3.connect(dbpath) as db:
+            db.execute("PRAGMA user_version=1")
+            db.execute("CREATE TABLE turns (id INTEGER PRIMARY KEY, category TEXT, thread TEXT, prompt TEXT, answer TEXT)")
+            db.executemany("INSERT INTO turns(category,thread,prompt,answer) VALUES(?,?,?,?)",[
+                ("Texte","ci-long-history",f"Message {i:03d}",f"Réponse {i:03d}") for i in range(1,54)
+            ])
+        db.close()
+        private("mkdir","-p","databases")
+        # Transfer directly to the debug app's private directory, avoiding
+        # SELinux access to /data/local/tmp from the app's run-as context.
+        subprocess.run(["adb","shell","-T",f"run-as {PACKAGE} sh -c 'cat > databases/discussions.db'"],
+                       input=dbpath.read_bytes(),check=True,timeout=35)
+        assert "discussions.db" in private("ls","databases")
+
+    adb("logcat","-c")
+    launch=adb("shell","am","start","-W","-n",f"{PACKAGE}/.MainActivity")
+    assert "Status: ok" in launch,launch
+    wait_visible("Claude","Historique")
+
+def measure_gesture(name):
+    # No UI hierarchy dumps, keyboard, model loading or drawer animation
+    # inside the measurement window. Keep raw frame records for diagnosis.
+    reset_frames()
+    adb("shell","input","swipe","540","460","540","1650","1200")
+    time.sleep(.20)
+    record_phase(name)
+    assert measurements[name]["frames"] and measurements[name]["frames"]>=5,measurements[name]
+
+
+# Same emulator, app and conversation at rest and under real model load.
+# Only replace the disposable test database, retaining the validated GGUF.
+adb("shell","am","force-stop",PACKAGE)
+private("rm","-f","databases/discussions.db","databases/discussions.db-wal",
+        "databases/discussions.db-shm","databases/discussions.db-journal")
+start_fixture()
+tap(view()["Historique"])
+tap(wait_visible("Message 001")["Message 001"])
+wait_visible("Message 053","SmolLM2-135M-Instruct ▾")
+measure_gesture("04-defilement-au-repos")
+tap(wait_visible("Dernier message")["Dernier message"])
+wait_visible("Message 053")
+enter_prompt("Write a long story about a trip to the moon")
+run_button=wait_visible("Générer localement")["Générer localement"]
+adb("logcat","-c")
+tap(run_button)
+deadline=time.monotonic()+80
+while time.monotonic()<deadline:
+    if "prefill started;" in adb("logcat","-d","-s","ClaudeNative:D"):
+        break
+    time.sleep(.12)
+else:
+    raise AssertionError("Inference did not start")
+measure_gesture("05-defilement-pendant-calcul")
+log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+assert "chat scrolled during inference" in log, log
+assert "generation finished;" not in log, "Model finished before the end of the swipe"
+# Scroll again during actual token delivery, separately from model prefill.
+tap(wait_visible("Dernier message")["Dernier message"])
+deadline=time.monotonic()+300
+while time.monotonic()<deadline:
+    log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+    if "response displayed progressively" in log:
+        break
+    time.sleep(.5)
+else:
+    raise AssertionError("Response never became visible")
+assert "generation finished;" not in log, log
+measure_gesture("06-defilement-pendant-reponse")
+log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+assert log.count("chat scrolled during inference")>=2, log
+assert "generation finished;" not in log, "No overlap with token generation"
+# Wait for the response to continue off screen, then rejoin the live chat.
+time.sleep(1)
+tap(wait_visible("Dernier message","Arrêter")["Dernier message"])
+time.sleep(.6)
+reset_frames()
+time.sleep(4)
+record_phase("07-reponse-sans-geste")
+assert measurements["07-reponse-sans-geste"]["frames"]>=3, "Live text did not resume"
+# Check that scrolling up again sticks even after the final text replaces the preview.
+adb("shell","input","swipe","540","460","540","1650","800")
+deadline=time.monotonic()+300
+while time.monotonic()<deadline:
+    log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+    if "generation finished;" in log:
+        break
+    time.sleep(.5)
+else:
+    raise AssertionError("Model did not recover after scrolling")
+(METRICS/"scroll-timings.txt").write_text(log,encoding="utf-8")
+assert "response displayed progressively" in log,log
+nodes=wait_visible("Dernier message","Générer localement")
+tap(nodes["Dernier message"])
+wait_visible("Copier la réponse")
+assert "Dernier message" not in view(), "Failed to return to the bottom"
+print("PASS : défilement pendant le calcul, reprise du flux et retour à la réponse",flush=True)
+
+# Preserve the original migration and pagination test on a clean install.
 adb("shell","am","force-stop",PACKAGE)
 assert "Success" in adb("shell","pm","clear",PACKAGE), "Emulator test reset failed"
-with tempfile.TemporaryDirectory() as tmp:
-    dbpath=Path(tmp)/"legacy.db"
-    with sqlite3.connect(dbpath) as db:
-        db.execute("PRAGMA user_version=1")
-        db.execute("CREATE TABLE turns (id INTEGER PRIMARY KEY, category TEXT, thread TEXT, prompt TEXT, answer TEXT)")
-        db.executemany("INSERT INTO turns(category,thread,prompt,answer) VALUES(?,?,?,?)",[
-            ("Texte","ci-long-history",f"Message {i:03d}",f"Réponse {i:03d}") for i in range(1,54)
-        ])
-    db.close()
-    private("mkdir","-p","databases")
-    # Transfer directly to the debug app's private directory, avoiding
-    # SELinux access to /data/local/tmp from the app's run-as context.
-    subprocess.run(["adb","shell","-T",f"run-as {PACKAGE} sh -c 'cat > databases/discussions.db'"],
-                   input=dbpath.read_bytes(),check=True,timeout=35)
-    assert "discussions.db" in private("ls","databases")
-
-adb("logcat","-c")
-launch=adb("shell","am","start","-W","-n",f"{PACKAGE}/.MainActivity")
-assert "Status: ok" in launch,launch
-wait_visible("Claude","Historique")
+start_fixture()
 reset_frames()
 tap(view()["Historique"])
 tap(wait_visible("Message 001")["Message 001"])

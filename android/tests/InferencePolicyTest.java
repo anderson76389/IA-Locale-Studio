@@ -31,6 +31,13 @@ public final class InferencePolicyTest {
         require(InferencePolicy.deliveryDelay(1000,-1,180)==0,"first frame");
         require(InferencePolicy.deliveryDelay(1050,1000,180)==130,"coalescing");
         require(InferencePolicy.deliveryDelay(1300,1000,180)==0,"no excess latency");
+        InferencePolicy.Motion motion=new InferencePolicy.Motion();
+        require(motion.delay(1000)==0&&motion.moved(1000),"first touch");
+        require(!motion.moved(1016)&&motion.delay(1016)==96,"merge rapid moves");
+        require(motion.moved(1032)&&motion.delay(1110)==18,"fling extends deadline");
+        require(motion.delay(1128)==0,"stationary finger does not block generation");
+        motion.moved(1130);motion.reset();
+        require(motion.delay(1130)==0&&motion.moved(1131),"new session");
         System.out.println("PASS: adaptive CPU, batch and polling budgets; thermal override, bounded cache and UI delivery");
     }
 }
