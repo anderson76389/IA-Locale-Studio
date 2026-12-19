@@ -38,6 +38,19 @@ final class InferencePolicy {
         // or while Android needs the memory for another app.
         return cacheMs>0&&foreground&&!media&&ResponseBuffer.shouldCache(fileBytes,availableBytes,lowRam,lowMemory);
     }
+    /** Main thread only. Keep streaming off the scrolling path, including a
+     * fling, but let a stationary press expire without waiting for ACTION_UP. */
+    static final class Motion {
+        private long until,nextHint;
+        boolean moved(long now){
+            until=now+96;
+            if(now<nextHint)return false;
+            nextHint=now+24;
+            return true;
+        }
+        long delay(long now){return Math.max(0,until-now);}
+        void reset(){until=nextHint=0;}
+    }
     static long deliveryDelay(long now,long previous,int interval){
         if(previous<0)return 0;
         return Math.max(0,Math.min(interval,interval-(now-previous)));

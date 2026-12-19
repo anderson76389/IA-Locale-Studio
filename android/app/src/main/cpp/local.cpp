@@ -7,11 +7,40 @@
 #include <vector>
 #include <algorithm>
 #include <chrono>
+#include <thread>
+#include <cstdint>
 #include <utility>
 #include <android/log.h>
 #include "llama.h"
 #include "ggml-cpu.h"
 static std::atomic<bool> stopped{false};
+// Only the inference worker sleeps. The UI publishes a short-lived hint,
+// never waits on the model lock and never interrupts a decode.
+static std::atomic<int64_t> frame_until{0};
+static int64_t monotonic_ms(){
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_reserveFrameNative(JNIEnv*,jclass,jint ms){
+  frame_until.store(monotonic_ms()+std::clamp((int)ms,0,48),std::memory_order_relaxed);
+}
+struct FrameBudget {
+  int64_t resume_until=0;
+  void yield_for_ui(){
+    if(!frame_until.load(std::memory_order_relaxed))return;
+    auto now=monotonic_ms();
+    if(now<resume_until)return;
+    const auto deadline=frame_until.exchange(0,std::memory_order_relaxed);
+    if(deadline<=now)return;
+    // Do not chase new hints indefinitely. Preserve forward progress even
+    // under continuous motion and check Stop at least once per sleep slice.
+    while(!stopped.load()&&now<deadline){
+      std::this_thread::sleep_for(std::chrono::milliseconds(std::min<int64_t>(3,deadline-now)));
+      now=monotonic_ms();
+    }
+    resume_until=now+6;
+  }
+};
 static std::once_flag initialized;
 static std::mutex execution;
 // The cache owns at most one mmap-backed model, never a KV/context allocation.
@@ -29,8 +58,8 @@ extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_releaseNa
   clear_cache();
 }
 static void fail(JNIEnv *env, const char *msg) { env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),msg); }
-extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_resetStop(JNIEnv*,jclass){stopped=false;}
-extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_stopNative(JNIEnv*,jclass){stopped=true;}
+extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_resetStop(JNIEnv*,jclass){frame_until.store(0);stopped=false;}
+extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_stopNative(JNIEnv*,jclass){stopped=true;frame_until.store(0);}
 extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_generateNative(JNIEnv *env,jclass,jstring path,jbyteArray input,jint max_tokens,jint threads,jint batch_size,jint poll,jint snapshot_ms,jstring grammar,jstring cache_key,jboolean keep_model,jobject listener) {
   std::lock_guard<std::mutex> lock(execution);
   try {
@@ -89,13 +118,20 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       pool.reset(ggml_threadpool_new(&params));
       if(!pool)throw std::runtime_error("Pool CPU indisponible");
     }
+    FrameBudget budget;
     std::unique_ptr<llama_context,decltype(&llama_free)> ctx(llama_init_from_model(model.get(),cp),llama_free);
     if(!ctx) throw std::runtime_error("Contexte non disponible");
     if(pool)llama_attach_threadpool(ctx.get(),pool.get(),nullptr);
-    llama_set_abort_callback(ctx.get(),[](void*)->bool{return stopped.load();},nullptr);
+    // A single worker may yield between graph nodes during long prefill.
+    // With siblings at a barrier, only yield outside llama_decode.
+    llama_set_abort_callback(ctx.get(),[](void* data)->bool{
+      if(data)static_cast<FrameBudget*>(data)->yield_for_ui();
+      return stopped.load();
+    },cp.n_threads==1?&budget:nullptr);
     __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","adaptive policy; threads=%d batch=%u ubatch=%u pool=%s poll=%u snapshot_ms=%d",cp.n_threads,cp.n_batch,cp.n_ubatch,pool?"external":"internal",pool?params.poll:0,(int)snapshot_ms);
     const auto prefill_start=std::chrono::steady_clock::now();
     __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","prefill started; prompt_tokens=%zu",tokens.size());
+    budget.yield_for_ui();
     if(llama_decode(ctx.get(),llama_batch_get_one(tokens.data(),tokens.size()))!=0)
       throw std::runtime_error(stopped?"Generation annulee":"Echec du calcul initial");
     const auto prefill_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-prefill_start).count();
@@ -150,6 +186,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
         }
         sent=true;sent_bytes=out.size();last=now;
       }
+      if(i+1<limit)budget.yield_for_ui();
       if(i+1<limit && !stopped && llama_decode(ctx.get(),llama_batch_get_one(&token,1))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec de la generation");
     }
     if(stopped) throw std::runtime_error("Generation annulee");
