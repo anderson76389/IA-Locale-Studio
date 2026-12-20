@@ -52,6 +52,17 @@ public final class InferencePolicyTest {
         motion.moved(1130);motion.reset();
         require(motion.follow(60,96),"jump resets reading lock");
         require(motion.delay(1130)==0&&motion.moved(1131),"new session");
+        motion.scroll(400,6);
+        motion.jump();
+        require(motion.pinned()&&motion.follow(1500,96),"jump holds through a tall buffered append");
+        require(motion.delay(1131)==0,"jump clears motion delay");
+        motion.releasePin();
+        require(!motion.follow(1500,96),"manual navigation releases the jump");
+        motion.jump();
+        motion.scroll(16,6);
+        require(!motion.pinned()&&!motion.follow(16,96),"short manual scroll wins");
+        motion.jump();motion.reset();
+        require(!motion.pinned()&&!motion.follow(1500,96),"no pin across sessions");
         System.out.println("PASS: adaptive CPU, batch and polling budgets; thermal override, bounded cache and UI delivery");
     }
 }

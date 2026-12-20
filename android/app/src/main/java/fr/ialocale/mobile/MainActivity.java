@@ -598,7 +598,8 @@ public final class MainActivity extends Activity {
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
         }
-        if(liveAnswer.isLayoutRequested()||lines!=liveAnswer.getLineCount())followBottom(follow);
+        if(motion.pinned()&&chatScroll.canScrollVertically(1))followBottom(true);
+        else if(liveAnswer.isLayoutRequested()||lines!=liveAnswer.getLineCount())followBottom(follow);
     }
 
     private void endStream(){
@@ -1004,6 +1005,7 @@ public final class MainActivity extends Activity {
                 int action=event.getActionMasked();
                 if(action==android.view.MotionEvent.ACTION_DOWN){
                     scrollLogged=false;
+                    motion.releasePin();
                     fingerOnChat=true;scrollEpoch++;clearFollow();
                     prioritizeScroll();
                 }
@@ -1011,6 +1013,20 @@ public final class MainActivity extends Activity {
                 if(!handled||action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL)
                     fingerOnChat=false;
                 return handled;
+            }
+            @Override public boolean onGenericMotionEvent(android.view.MotionEvent event){
+                if(event.getActionMasked()==android.view.MotionEvent.ACTION_SCROLL)motion.releasePin();
+                return super.onGenericMotionEvent(event);
+            }
+            @Override public boolean executeKeyEvent(android.view.KeyEvent event){
+                motion.releasePin();
+                return super.executeKeyEvent(event);
+            }
+            @Override public boolean performAccessibilityAction(int action,Bundle args){
+                if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                        ||action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    motion.releasePin();
+                return super.performAccessibilityAction(action,args);
             }
         };
         chatScroll=scroll;
@@ -1063,11 +1079,10 @@ public final class MainActivity extends Activity {
         Button newest=MobileChrome.icon(this,"latest","Dernier message",false,v->{
             clearFollow();
             resetMotion();
+            // The next buffered append can be taller than the viewport.
+            // Keep the explicit jump anchored until the reader intervenes.
+            if(activeStream!=null)motion.jump();
             scroll.scrollTo(0,Math.max(0,root.getHeight()-scroll.getHeight()));
-            // The button is a sibling of the ScrollView, so its touch does
-            // not stop a previous fling. Replace that trajectory at the new
-            // position before a later computeScroll can pull us away again.
-            scroll.fling(0);
             parkedStream=false;
             if(activeStream!=null){catchUpStream=true;signalStream();}
         });
@@ -1097,7 +1112,11 @@ public final class MainActivity extends Activity {
             if(parkedStream&&!scrollPending&&y>oldY)wakeStream();
             updateJump.run();
         });
-        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());
+        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(motion.pinned()&&!fingerOnChat&&b-t!=ob-ot)
+                scroll.scrollTo(0,Math.max(0,b-t-scroll.getHeight()));
+            updateJump.run();
+        });
         scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             updateJump.run();
             if(b-t!=ob-ot||r-l!=or-ol)wakeStream();
