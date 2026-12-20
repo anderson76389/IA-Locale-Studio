@@ -42,8 +42,32 @@ public final class MainActivity extends Activity {
     }
     private void prioritizeScroll(){
         if(activeStream==null)return;
-        if(replyCursor!=null)replyCursor.hide();
-        if(motion.moved(android.os.SystemClock.uptimeMillis()))reserveFrameNative(80);
+        // An entire drag and its fling share one idle callback. No token
+        // delivery, cursor animation or Choreographer polling during motion.
+        long now=android.os.SystemClock.uptimeMillis();
+        if(motion.moved(now))reserveFrameNative(90);
+        if(!scrollPending){
+            scrollPending=true;
+            if(replyCursor!=null)replyCursor.hide();
+            ui.postDelayed(resumeAfterScroll,motion.delay(now));
+        }
+    }
+    private volatile boolean scrollPending;
+    private final Runnable resumeAfterScroll=new Runnable(){
+        @Override public void run(){
+            long remaining=motion.delay(android.os.SystemClock.uptimeMillis());
+            if(remaining>0){ui.postDelayed(this,remaining);return;}
+            scrollPending=false;
+            if(activeStream!=null&&foreground&&!isDestroyed()){
+                parkedStream=false;
+                signalStream();
+            }
+        }
+    };
+    private void resetMotion(){
+        if(scrollPending)ui.removeCallbacks(resumeAfterScroll);
+        scrollPending=false;
+        motion.reset();
     }
     private long scrollEpoch;
     private android.view.ViewTreeObserver.OnPreDrawListener scrollFollow;
@@ -59,15 +83,8 @@ public final class MainActivity extends Activity {
     private final android.view.Choreographer frames=android.view.Choreographer.getInstance();
     private final android.view.Choreographer.FrameCallback streamTick=this::streamFrame;
     private void streamFrame(long frameTime){
-        long now=android.os.SystemClock.uptimeMillis();
-        long delay=motion.delay(now);
-        if(delay>0&&foreground&&activeStream!=null&&!isDestroyed()){
-            // Keep the single pending callback and all unread UTF-8 fragments.
-            frames.postFrameCallbackDelayed(streamTick,delay);
-            return;
-        }
         streamScheduled.set(false);
-        if(foreground && activeStream!=null && !isDestroyed()){
+        if(foreground && !scrollPending && activeStream!=null && !isDestroyed()){
             drainStream(frameTime);
         }
     }
@@ -75,7 +92,7 @@ public final class MainActivity extends Activity {
     // Called from JNI's worker via ResponseBuffer. No polling and at most
     // one pending UI delivery, even if rendering is temporarily delayed.
     private void signalStream(){
-        if(streamAccepting&&!parkedStream&&foreground&&streamScheduled.compareAndSet(false,true)){
+        if(streamAccepting&&!parkedStream&&!scrollPending&&foreground&&streamScheduled.compareAndSet(false,true)){
             // JNI already coalesces snapshots. A second 180 ms gate makes
             // the text stall when delivery narrowly misses a refresh.
             frames.postFrameCallback(streamTick);
@@ -249,16 +266,43 @@ public final class MainActivity extends Activity {
             .replaceAll("\\p{M}+","").toLowerCase(java.util.Locale.ROOT);
     }
 
+    private File[] installedModels(){
+        File[] files=new File(getFilesDir(),"models").listFiles(f->f.isFile()&&f.getName().endsWith(".gguf"));
+        if(files==null)return new File[0];
+        java.util.Arrays.sort(files,java.util.Comparator.comparing(this::display,String.CASE_INSENSITIVE_ORDER));
+        return files;
+    }
+
+    private void useModel(File file,String name){
+        if(!file.isFile())return;
+        if(!file.equals(model))releaseModelSoon();
+        android.content.SharedPreferences prefs=getPreferences(0);
+        android.content.SharedPreferences.Editor edit=prefs.edit();
+        if(name!=null)edit.putString("name-"+file.getName(),name);
+        // Keep the first installation as the initial choice for untouched
+        // workshops. Explicit changes affect only the current workshop.
+        if(!prefs.contains("model"))edit.putString("model",file.getName());
+        edit.putString(modelKey(workshop),file.getName()).apply();
+        model=file;
+    }
+
+    private void chooseInstalled(File file){
+        if(busy)return;
+        if(!file.isFile()){state.setText("Modèle indisponible sur cet appareil.");return;}
+        useModel(file,null);
+        refresh();
+        state.setText("Modèle sélectionné pour "+workshop+".");
+    }
+
     private void models(){
         if(busy)return;
         LinearLayout list=column();android.app.Dialog dialog=page("Modèles installés",false,list,this::showModelSettings);
-        File[] files=new File(getFilesDir(),"models").listFiles((d,n)->n.endsWith(".gguf"));
-        if(files==null||files.length==0){
+        File[] files=installedModels();
+        if(files.length==0){
             LinearLayout empty=group(list,"Aucun modèle installé");
             row(empty,"search","Bibliothèque Hugging Face","Découvrir des modèles",()->{dialog.dismiss();showCatalog();});
             row(empty,"import","Importer un modèle GGUF","Choisir un fichier local",()->{dialog.dismiss();pick.performClick();});
         }else{
-            java.util.Arrays.sort(files,java.util.Comparator.comparing(this::display,String.CASE_INSENSITIVE_ORDER));
             android.app.ActivityManager.MemoryInfo memory=new android.app.ActivityManager.MemoryInfo();
             android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
             if(manager!=null)manager.getMemoryInfo(memory);
@@ -282,11 +326,9 @@ public final class MainActivity extends Activity {
         TextView size=MobileChrome.caption(this,(file.length()/1048576)+" Mio · GGUF",13);
         size.setPadding(dp(16),0,dp(16),dp(14));info.addView(size);
         LinearLayout actions=group(list,"Gestion");
-        row(actions,"check","Utiliser ce modèle","Le sélectionner pour le prochain calcul",()->{
+        row(actions,"check","Utiliser ce modèle","Pour l’atelier "+workshop+" sur Android",()->{
             dialog.dismiss();
-            if(!file.equals(model))releaseModelSoon();
-            model=file;getPreferences(0).edit().putString("model",file.getName()).putString(workshopModelKey(),file.getName()).apply();
-            refresh();state.setText("Modèle sélectionné.");
+            chooseInstalled(file);
         });
         row(actions,"trash","Supprimer définitivement","Retirer le fichier du stockage local",()->{
             new android.app.AlertDialog.Builder(this).setTitle("Supprimer le modèle ?")
@@ -300,11 +342,15 @@ public final class MainActivity extends Activity {
                         ui.post(()->{
                             if(isDestroyed())return;
                             if(removed){
-                                if(file.equals(model)){model=null;getPreferences(0).edit().remove("model").apply();}
-                                for(String key:new String[]{"model","model-code","model-text"}){
-                                    if(file.getName().equals(getPreferences(0).getString(key,"")))getPreferences(0).edit().remove(key).apply();
+                                android.content.SharedPreferences prefs=getPreferences(0);
+                                android.content.SharedPreferences.Editor edit=prefs.edit();
+                                if(file.getName().equals(prefs.getString("model","")))edit.remove("model");
+                                for(String kind:SwipeNavigation.WORKSHOPS){
+                                    String key=modelKey(kind);
+                                    if(file.getName().equals(prefs.getString(key,"")))edit.putString(key,"");
                                 }
-                                getPreferences(0).edit().remove("name-"+file.getName()).apply();
+                                edit.remove("name-"+file.getName()).apply();
+                                restoreWorkshopModel();
                             }
                             finishJob(removed?"Modèle supprimé.":"Suppression impossible.");
                             models();
@@ -555,7 +601,7 @@ public final class MainActivity extends Activity {
         if(replyCursor!=null){replyCursor.close();replyCursor=null;}
         if(liveAnswer!=null)liveAnswer.setTextIsSelectable(true);
         activeStream=null;
-        parkedStream=false;motion.reset();
+        parkedStream=false;resetMotion();
         liveAnswer=null;
     }
 
@@ -878,7 +924,7 @@ public final class MainActivity extends Activity {
         super.onCreate(savedState);
         personal=new Personalization(this);
         try{System.loadLibrary("ialocale");nativeReady=true;}catch(LinkageError e){nativeReady=false;}
-        conversations=new Conversations(this);String previous=getPreferences(0).getString("model","");if(!previous.isEmpty()){File f=new File(getFilesDir(),"models/"+new File(previous).getName());if(f.isFile()) model=f;}
+        conversations=new Conversations(this);
         activitySurface=new FrameLayout(this);
         // The window paints the opaque theme once, including the system insets.
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(MobileChrome.BACKGROUND));
@@ -1008,14 +1054,15 @@ public final class MainActivity extends Activity {
         readingPane.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
         Button newest=MobileChrome.icon(this,"latest","Dernier message",false,v->{
             clearFollow();
-            motion.reset();
+            resetMotion();
             scroll.scrollTo(0,Math.max(0,root.getHeight()-scroll.getHeight()));
-            wakeStream();
+            parkedStream=false;
+            if(activeStream!=null)signalStream();
         });
         newest.setVisibility(View.INVISIBLE);
         MobileChrome.configure(newest,MobileChrome.CONTAINER_HIGH,MobileChrome.TEXT,24);
         newest.setPadding(0,0,0,0);
-        newest.setElevation(dp(1));
+        newest.setElevation(0);
         FrameLayout.LayoutParams jumpParams=new FrameLayout.LayoutParams(dp(44),dp(44),
             android.view.Gravity.CENTER_HORIZONTAL|android.view.Gravity.BOTTOM);
         jumpParams.bottomMargin=dp(6);
@@ -1035,7 +1082,7 @@ public final class MainActivity extends Activity {
                     android.util.Log.d("ClaudeUI","chat scrolled during inference");
                 }
             }
-            if(parkedStream&&y>oldY)wakeStream();
+            if(parkedStream&&!scrollPending&&y>oldY)wakeStream();
             updateJump.run();
         });
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());
@@ -1214,7 +1261,7 @@ public final class MainActivity extends Activity {
         Button search=button("Rechercher",v->{dialog.dismiss();searchCatalog();});
         MobileChrome.configure(search,MobileChrome.PRIMARY,MobileChrome.ON_PRIMARY,26);
         list.addView(search,new LinearLayout.LayoutParams(-1,dp(50)));
-        section(list,"Modèles pour commencer");
+        section(list,"Android · GGUF pour "+workshop);
         for(ModelCatalog entry:ModelCatalog.MODELS){
             option(list,entry.name,entry.usage+" · "+(entry.bytes>>20)+" Mio",()->{dialog.dismiss();confirmModel(entry);});
         }
@@ -1318,11 +1365,8 @@ public final class MainActivity extends Activity {
                 });
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
-                    releaseModelSoon();
                     pauseTransfer.setVisibility(View.GONE);
-                    model = file;
-                    getPreferences(0).edit().putString("model", file.getName()).putString(workshopModelKey(),file.getName())
-                        .putString("name-" + file.getName(), entry.name).apply();
+                    useModel(file,entry.name);
                     finishJob("Modèle installé et sélectionné.");
                 });
             } catch (Exception e) {
@@ -1586,14 +1630,27 @@ public final class MainActivity extends Activity {
         if(busy)return;
         LinearLayout list=column();
         android.app.Dialog dialog=page("Modèles locaux",true,list);
-        TextView selected=MobileChrome.caption(this,model==null?"Aucun modèle sélectionné":display(model),13);
+        File[] files=installedModels();
+        TextView selected=MobileChrome.caption(this,"Android · "+workshop+" · GGUF sur cet appareil",13);
         selected.setPadding(dp(6),0,dp(6),dp(10));
         list.addView(selected);
+        if(files.length>0){
+            LinearLayout choices=column();
+            list.addView(choices);
+            for(File file:files){
+                boolean current=file.equals(model);
+                String detail=(current?"Sélectionné · ":"")+(file.length()>>20)+" Mio";
+                row(choices,current?"check":"database",display(file),detail,()->{
+                    dialog.dismiss();chooseInstalled(file);
+                });
+            }
+            if(files.length>4)searchable(list,"Rechercher un modèle",choices);
+        }
         option(list,"Importer un modèle GGUF","",()->{dialog.dismiss();pick.performClick();});
-        option(list,"Gérer les modèles","",()->{dialog.dismiss();models();});
         option(list,"Bibliothèque Hugging Face","",()->{dialog.dismiss();download.performClick();});
-        option(list,"Modèle de transcription Vosk","",()->{dialog.dismiss();speechAction.performClick();});
         option(list,"Tester hors ligne","",()->{dialog.dismiss();if(model==null)state.setText("Importez un modèle GGUF pour le test.");else start(true);});
+        option(list,"Gérer les modèles","",()->{dialog.dismiss();models();});
+        option(list,"Modèle de transcription Vosk","",()->{dialog.dismiss();speechAction.performClick();});
         dialog.show();
         dialog.getWindow().setLayout(-1,Math.min(dp(550),getResources().getDisplayMetrics().heightPixels-dp(56)));
     }
@@ -1714,7 +1771,12 @@ public final class MainActivity extends Activity {
             String delta=webStream.take();
             if(delta!=null)webAnswer+=delta;
         }
-        return new org.json.JSONObject().put("model",model==null?"":display(model)).put("busy",busy||loadingConversation)
+        org.json.JSONObject choices=new org.json.JSONObject();
+        for(String kind:SwipeNavigation.WORKSHOPS){
+            String name=modelName(kind);
+            choices.put(kind,name.isEmpty()?"":getPreferences(0).getString("name-"+name,name));
+        }
+        return new org.json.JSONObject().put("model",model==null?"":display(model)).put("workshopModels",choices).put("busy",busy||loadingConversation)
             .put("webBusy",webBusy).put("id",webId).put("kind",webKind).put("state",webState)
             .put("prompt",webPrompt).put("answer",webAnswer).put("message",webBusy?webMessage:busy?"Une opération locale est en cours":webMessage)
             .put("media",webOutput==null?"":MediaWorkshop.extension(webKind));
@@ -1741,7 +1803,8 @@ public final class MainActivity extends Activity {
         if(q.isEmpty()||q.length()>6000)throw new IOException("Demande de 1 à 6000 caractères requise");
         boolean creating=!("Texte".equals(kind)||"Code".equals(kind));
         boolean command=!creating&&personal.handles(q);
-        if(!command&&(!nativeReady||model==null))throw new IOException("Installez et sélectionnez un modèle GGUF dans Claude");
+        File selected=workshopModel(kind);
+        if(!command&&(!nativeReady||selected==null))throw new IOException("Installez et sélectionnez un modèle GGUF dans Claude");
         // Optional response length for real text/code inference. Media grammars
         // still need their full budget; old WebUI clients keep the same default.
         int maxTokens=creating?1024:384;
@@ -1751,11 +1814,10 @@ public final class MainActivity extends Activity {
                 throw new IOException("Limite de réponse Texte/Code : 16 à 384 tokens");
             maxTokens=(Integer)value;
         }
-        startWebGeneration(kind,q,creating,command,maxTokens);
+        startWebGeneration(kind,q,creating,command,maxTokens,selected);
         return webStatus();
     }
-    private void startWebGeneration(String kind,String q,boolean creating,boolean command,int maxTokens){
-        final File selected=model;
+    private void startWebGeneration(String kind,String q,boolean creating,boolean command,int maxTokens,File selected){
         final String previous=creating?null:webThreads.get(kind),next=previous==null?java.util.UUID.randomUUID().toString():previous;
         final InferencePolicy policy=inferencePolicy();
         final boolean retain=!command&&canCache(selected,creating,policy);
@@ -2391,26 +2453,40 @@ public final class MainActivity extends Activity {
         }else chatScroll.setTranslationX(0f);
     }
     private void select(String selected){select(selected,-1f);}
-    private String workshopModelKey(){
-        return "Code".equals(workshop)?"model-code":"model-text";
-    }
-    private void restoreWorkshopModel(){
-        if(media())return;
-        String name=getPreferences(0).getString(workshopModelKey(),"");
-        if(name.isEmpty())return;
-        File saved=new File(getFilesDir(),"models/"+new File(name).getName());
-        if(saved.isFile()&&!saved.equals(model)){
-            releaseModelSoon();
-            model=saved;
+    private static String modelKey(String kind){
+        switch(kind){
+            case "Code":return "model-code";
+            case "Image":return "model-image";
+            case "Vidéo":return "model-video";
+            case "Musique":return "model-music";
+            default:return "model-text";
         }
     }
+
+    private String modelName(String kind){
+        android.content.SharedPreferences prefs=getPreferences(0);
+        return prefs.getString(modelKey(kind),prefs.getString("model",""));
+    }
+
+    private File workshopModel(String kind){
+        String name=modelName(kind);
+        if(!name.endsWith(".gguf")||!name.equals(new File(name).getName()))return null;
+        File saved=new File(getFilesDir(),"models/"+name);
+        return saved.isFile()?saved:null;
+    }
+
+    private void restoreWorkshopModel(){
+        File saved=workshopModel(workshop);
+        if(model!=null&&!model.equals(saved))releaseModelSoon();
+        model=saved;
+    }
+
     private void select(String selected,float entryDistance) {
         if(SwipeNavigation.index(selected)<0)return;
         boolean changed=!workshop.equals(selected);
         int direction=Integer.compare(SwipeNavigation.index(selected),SwipeNavigation.index(workshop));
         if(changed){
             if(busy||loadingConversation)return;
-            if(!media()&&model!=null)getPreferences(0).edit().putString(workshopModelKey(),model.getName()).apply();
             inactiveThreads.put(workshop,thread);
             inactiveDrafts.put(workshop,prompt.getText().toString());
             newConversation();
@@ -2474,7 +2550,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop(){
         foreground=false;unregisterUpdateNetwork();
         if(replyCursor!=null)replyCursor.hide();
-        fingerOnChat=false;motion.reset();
+        fingerOnChat=false;resetMotion();
         frames.removeFrameCallback(streamTick);streamScheduled.set(false);
         clearFollow();
         if(player!=null){player.release();player=null;}
@@ -2572,10 +2648,7 @@ public final class MainActivity extends Activity {
                     ui.post(()->{if(!isDestroyed()&&!cancelled.get())state.setText("Import local · "+percent+" %");}));
                 runOnUiThread(()->{
                     if(isDestroyed())return;
-                    releaseModelSoon();
-                    model=dest;
-                    getPreferences(0).edit().putString("model",dest.getName()).putString(workshopModelKey(),dest.getName())
-                        .putString("name-"+dest.getName(),filename).apply();
+                    useModel(dest,filename);
                     finishJob("Modèle importé et sélectionné.");
                 });
             }catch(Exception e){runOnUiThread(()->finishJob("Import · "+e.getMessage()));}
@@ -2638,7 +2711,7 @@ public final class MainActivity extends Activity {
         if(buffer!=null){
             // Keep coarser single updates under battery / thermal pressure.
             revealInterval=policy.chatSnapshotMs()<=166?policy.chatSnapshotMs():0;
-            motion.reset();scrollLogged=false;
+            resetMotion();scrollLogged=false;
             parkedStream=false;
             activeStream=buffer;
             liveAnswer=pendingAnswer;
@@ -2712,7 +2785,7 @@ public final class MainActivity extends Activity {
         if(pauseTransfer!=null&&pauseTransfer.getVisibility()==View.VISIBLE&&!cancelled.get())pauseModel.set(true);
         cancelled.set(true);
         foreground=false;unregisterUpdateNetwork();
-        fingerOnChat=false;motion.reset();
+        fingerOnChat=false;resetMotion();
         if(drawer!=null)closeHistoryNow();
         if(chatScroll!=null)chatScroll.animate().cancel();
         closeWebServer();

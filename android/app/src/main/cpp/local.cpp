@@ -24,7 +24,7 @@ static int64_t monotonic_ms(){
   return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_reserveFrameNative(JNIEnv*,jclass,jint ms){
-  frame_until.store(monotonic_ms()+std::clamp((int)ms,0,80),std::memory_order_relaxed);
+  frame_until.store(monotonic_ms()+std::clamp((int)ms,0,90),std::memory_order_relaxed);
 }
 struct FrameBudget {
   int64_t resume_until=0;
@@ -39,7 +39,7 @@ struct FrameBudget {
     // Coalesce longer compute tiles only while processing the prompt.
     // Once output starts, preserve the short decode windows so that a
     // continuous swipe cannot stall token delivery.
-    const auto limit=now+(streaming?240:320);
+    const auto limit=now+(streaming?400:480);
     std::unique_lock<std::mutex> lock(pause_mutex);
     while(now<limit&&!stopped.load()){
       auto deadline=std::min(limit,frame_until.exchange(0,std::memory_order_relaxed));
@@ -48,7 +48,7 @@ struct FrameBudget {
                              []{return stopped.load();});
       now=monotonic_ms();
     }
-    resume_until=now+(streaming?6:8);
+    resume_until=now+(streaming?4:6);
   }
 };
 static std::once_flag initialized;

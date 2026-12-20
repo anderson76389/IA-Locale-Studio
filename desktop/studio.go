@@ -605,7 +605,7 @@ func (s *Studio) status(ctx context.Context) any {
 		}
 	}()
 	wg.Wait()
-	return map[string]any{"models": m, "ollama_error": oe, "comfy_error": ce, "comfy_stats": stats, "root": s.root, "ollama_setup": s.setupOllama(), "comfy_setup": s.setupComfy()}
+	return map[string]any{"platform": runtime.GOOS, "models": m, "ollama_error": oe, "comfy_error": ce, "comfy_stats": stats, "root": s.root, "ollama_setup": s.setupOllama(), "comfy_setup": s.setupComfy()}
 }
 func (s *Studio) serve(w http.ResponseWriter, r *http.Request) {
 	h, _, e := net.SplitHostPort(r.Host)
