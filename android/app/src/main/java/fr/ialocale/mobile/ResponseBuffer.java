@@ -49,6 +49,44 @@ final class ResponseBuffer {
         }
     }
 
+    // Main-thread cursor over a single snapshot. No timer while waiting for
+    // the model. A late frame or a new snapshot immediately catches up.
+    private String batch="";
+    private int offset,step;
+    private long started;
+    private final java.text.BreakIterator boundaries=
+        java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);
+
+    boolean hasTail(){return offset<batch.length();}
+
+    String nextFrame(long nanos,boolean pace){
+        String fresh=take();
+        if(fresh!=null){
+            boolean behind=hasTail();
+            batch=behind?batch.substring(offset)+fresh:fresh;
+            offset=0;
+            started=nanos;
+            step=Math.max(1,(batch.length()+6)/7);
+            // Do not pace a backlog after scrolling or resuming the app.
+            pace=pace&&!behind&&batch.length()<=64;
+            if(pace)boundaries.setText(batch);
+        }
+        if(!hasTail())return null;
+        long age=Math.max(0,nanos-started);
+        int end=batch.length();
+        if(pace&&age<100_000_000L){
+            int target=Math.max(offset+step,(1+(int)(age/16_666_667L))*step);
+            if(target<end){
+                // Don't reveal a partial emoji, combining mark or surrogate.
+                int boundary=boundaries.following(target-1);
+                if(boundary>offset)end=boundary;
+            }
+        }
+        String part=batch.substring(offset,end);
+        offset=end;
+        return part;
+    }
+
     static int workerThreads(int processors,boolean powerSave,int thermalStatus){
         return InferencePolicy.choose(InferencePolicy.AUTO,processors,powerSave,thermalStatus).threads;
     }

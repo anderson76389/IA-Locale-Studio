@@ -49,6 +49,34 @@ public final class ResponseBufferTest {
         String tail=shared.take();
         if(tail!=null)received.append(tail);
         equal(longText,received.toString());
+        ResponseBuffer paced=new ResponseBuffer();
+        paced.onChunk("🌸éxyz".getBytes(StandardCharsets.UTF_8));
+        equal("🌸",paced.nextFrame(0,true));
+        equal("é",paced.nextFrame(16_666_666L,true));
+        equal("xyz",paced.nextFrame(130_000_000L,true));
+        equal(false,paced.hasTail());
+        equal(null,paced.nextFrame(150_000_000L,true));
+        paced.onChunk("abcde".getBytes(StandardCharsets.UTF_8));
+        equal("a",paced.nextFrame(160_000_000L,true));
+        paced.onChunk("fgh".getBytes(StandardCharsets.UTF_8));
+        equal("bcdefgh",paced.nextFrame(170_000_000L,true));
+        paced.onChunk(all);
+        equal(longText,paced.nextFrame(180_000_000L,true));
+        paced.onChunk(full);
+        equal("Salut é 🌸",paced.nextFrame(190_000_000L,false));
+        for(int size=1;size<=64;size++){
+            String value="x".repeat(size);
+            paced.onChunk(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder visible=new StringBuilder();
+            int frames=0;
+            do{
+                String piece=paced.nextFrame(frames*16_666_667L,true);
+                equal(true,piece!=null&&!piece.isEmpty());
+                visible.append(piece);
+                if(++frames>7)throw new AssertionError("unbounded reveal");
+            }while(paced.hasTail());
+            equal(value,visible.toString());
+        }
         long m=1024L*1024L;
         equal(true,ResponseBuffer.shouldCache(100*m,1400*m,false,false));
         equal(false,ResponseBuffer.shouldCache(100*m,1200*m,false,false));

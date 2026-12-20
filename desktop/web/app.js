@@ -879,14 +879,52 @@ $('fold').onclick=()=>{savePreference('rail','closed');placeTools();$('unfold').
 $('unfold').onclick=()=>{savePreference('rail','open');placeTools();$('fold').focus()};
 wide.addEventListener('change',placeTools);placeTools();
 const sections=[...document.querySelectorAll('#dialog .settings-section')];
-sections.forEach((section,index)=>{
- const label=section.querySelector('h3')?.textContent.trim();
- if(label)$('jump-settings').add(new Option(label,String(index)));
+const settingsFilter=$('settings-filter');
+const settingTerms=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const settingsEntries=sections.map((section,index)=>{
+ const title=section.querySelector('h3');
+ const label=title.textContent.trim();
+ $('jump-settings').add(new Option(label,String(index)));
+ const link=document.createElement('button');
+ link.type='button';
+ settingButton(link,title.querySelector('svg')?.dataset.glyph||'settings',label);
+ link.onclick=()=>goToSetting(index);
+ $('settings-links').append(link);
+ // Index the static labels, excluding personal notes and loaded model names.
+ const terms=settingTerms(section.textContent);
+ return {link,section,terms};
 });
+function goToSetting(index){
+ const {section}=settingsEntries[index];
+ section.tabIndex=-1;
+ section.focus({preventScroll:true});
+ section.scrollIntoView({block:'start'});
+}
+function filterSettings(){
+ const words=settingTerms(settingsFilter.value).split(/\s+/);
+ const searching=!!words[0];
+ for(const {link,section,terms} of settingsEntries){
+  link.hidden=section.hidden=!words.every(word=>terms.includes(word));
+ }
+ $('settings-empty').hidden=settingsEntries.some(entry=>!entry.section.hidden);
+ $('dialog').querySelector('.settings-identity').hidden=searching;
+ $('dialog').scrollTop=0;
+}
+settingsFilter.oninput=filterSettings;
+settingsFilter.onkeydown=event=>{
+ if(event.key==='Enter'){
+  event.preventDefault();
+  const first=settingsEntries.findIndex(entry=>!entry.section.hidden);
+  if(first>=0)goToSetting(first);
+ }else if(event.key==='Escape'&&settingsFilter.value){
+  event.preventDefault();settingsFilter.value='';filterSettings();
+ }
+};
+$('dialog').addEventListener('close',()=>{settingsFilter.value='';filterSettings()});
 $('jump-settings').onchange=e=>{
  if(!e.target.value)return;
- const section=sections[Number(e.target.value)];
- section.tabIndex=-1;section.focus({preventScroll:true});section.scrollIntoView({block:'start'});
+ settingsFilter.value='';filterSettings();
+ goToSetting(Number(e.target.value));
  e.target.value='';
 };
 document.addEventListener('keydown',e=>{

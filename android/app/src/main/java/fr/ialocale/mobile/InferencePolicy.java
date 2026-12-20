@@ -51,8 +51,4 @@ final class InferencePolicy {
         long delay(long now){return Math.max(0,until-now);}
         void reset(){until=nextHint=0;}
     }
-    static long deliveryDelay(long now,long previous,int interval){
-        if(previous<0)return 0;
-        return Math.max(0,Math.min(interval,interval-(now-previous)));
-    }
 }
