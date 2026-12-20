@@ -1,6 +1,8 @@
 """Exercise the published APK's native workshop navigation on a clean emulator."""
 import re
 import csv
+import hashlib
+import os
 import json
 from pathlib import Path
 import subprocess
@@ -488,7 +490,7 @@ for category, question in [("Texte", "Reply with OK"), ("Code", "Print 42 in Pyt
 stream_log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
 assert "first response snapshot" in stream_log, "Native streaming callback missing"
 assert "response displayed progressively" in stream_log, "UI never consumed a response snapshot"
-assert re.search(r"adaptive policy; threads=[1-3] batch=2048 ubatch=(128|256) pool=(internal|external) poll=0 snapshot_ms=(180|250|350)",stream_log), "Adaptive default policy was not used by native generation"
+assert re.search(r"adaptive policy; threads=[1-3] batch=2048 ubatch=(128|256) pool=(internal|external) poll=0 snapshot_ms=(96|250|350)",stream_log), "Adaptive default policy was not used by native generation"
 assert "prefill finished;" in stream_log, "Native batched prefill not observed"
 print("PASS : snapshots natifs affichés par l'interface")
 for line in stream_log.splitlines():
@@ -568,74 +570,163 @@ def measure_gesture(name):
     assert measurements[name]["frames"] and measurements[name]["frames"]>=5,measurements[name]
 
 
-# Same emulator, app and conversation at rest and under real model load.
-# Only replace the disposable test database, retaining the validated GGUF.
-adb("shell","am","force-stop",PACKAGE)
-private("rm","-f","databases/discussions.db","databases/discussions.db-wal",
-        "databases/discussions.db-shm","databases/discussions.db-journal")
-start_fixture()
-tap(view()["Historique"])
-tap(wait_visible("Message 001")["Message 001"])
-wait_visible("Message 053","SmolLM2-135M-Instruct ▾")
-measure_gesture("04-defilement-au-repos")
-tap(wait_visible("Dernier message")["Dernier message"])
-wait_visible("Message 053")
-enter_prompt("Write a long story about a trip to the moon")
-run_button=wait_visible("Générer localement")["Générer localement"]
-adb("logcat","-c")
-tap(run_button)
-deadline=time.monotonic()+80
-while time.monotonic()<deadline:
-    if "prefill started;" in adb("logcat","-d","-s","ClaudeNative:D"):
-        break
-    time.sleep(.12)
-else:
-    raise AssertionError("Inference did not start")
-measure_gesture("05-defilement-pendant-calcul")
-log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
-assert "chat scrolled during inference" in log, log
-assert "generation finished;" not in log, "Model finished before the end of the swipe"
-# Scroll again during actual token delivery, separately from model prefill.
-tap(wait_visible("Dernier message")["Dernier message"])
-deadline=time.monotonic()+300
-while time.monotonic()<deadline:
+def measure_chat(prefix=""):
+    # Same emulator, app and conversation at rest and under real model load.
+    # Only replace the disposable test database, retaining the validated GGUF.
+    adb("shell","am","force-stop",PACKAGE)
+    private("rm","-f","databases/discussions.db","databases/discussions.db-wal",
+            "databases/discussions.db-shm","databases/discussions.db-journal")
+    start_fixture()
+    tap(view()["Historique"])
+    tap(wait_visible("Message 001")["Message 001"])
+    wait_visible("Message 053","SmolLM2-135M-Instruct ▾")
+    measure_gesture(prefix+"04-defilement-au-repos")
+    tap(wait_visible("Dernier message")["Dernier message"])
+    wait_visible("Message 053")
+    enter_prompt("Write a long story about a trip to the moon")
+    run_button=wait_visible("Générer localement")["Générer localement"]
+    adb("logcat","-c")
+    tap(run_button)
+    deadline=time.monotonic()+80
+    while time.monotonic()<deadline:
+        if "prefill started;" in adb("logcat","-d","-s","ClaudeNative:D"):
+            break
+        time.sleep(.12)
+    else:
+        raise AssertionError("Inference did not start")
+    measure_gesture(prefix+"05-defilement-pendant-calcul")
     log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
-    if "response displayed progressively" in log:
-        break
-    time.sleep(.5)
-else:
-    raise AssertionError("Response never became visible")
-assert "generation finished;" not in log, log
-measure_gesture("06-defilement-pendant-reponse")
-log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
-assert log.count("chat scrolled during inference")>=2, log
-assert "generation finished;" not in log, "No overlap with token generation"
-# Wait for the response to continue off screen, then rejoin the live chat.
-time.sleep(1)
-tap(wait_visible("Dernier message","Arrêter")["Dernier message"])
-time.sleep(.6)
-reset_frames()
-time.sleep(4)
-record_phase("07-reponse-sans-geste")
-assert measurements["07-reponse-sans-geste"]["frames"]>=3, "Live text did not resume"
-capture("18-redaction")
-# Check that scrolling up again sticks even after the final text replaces the preview.
-adb("shell","input","swipe","540","460","540","1650","800")
-deadline=time.monotonic()+300
-while time.monotonic()<deadline:
+    assert "chat scrolled during inference" in log, log
+    assert "generation finished;" not in log, "Model finished before the end of the swipe"
+    # Scroll again during actual token delivery, separately from model prefill.
+    jump=wait_visible("Dernier message")["Dernier message"]
+    for attempt in (2,3):
+        tap(jump)
+        time.sleep(.45)
+        measure_gesture(prefix+f"05-defilement-pendant-calcul-{attempt}")
+    tap(jump)
+    deadline=time.monotonic()+300
+    while time.monotonic()<deadline:
+        log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+        if "response displayed progressively" in log:
+            break
+        time.sleep(.5)
+    else:
+        raise AssertionError("Response never became visible")
+    assert "generation finished;" not in log, log
+    measure_gesture(prefix+"06-defilement-pendant-reponse")
+    for attempt in (2,3):
+        tap(jump)
+        time.sleep(.45)
+        measure_gesture(prefix+f"06-defilement-pendant-reponse-{attempt}")
     log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
-    if "generation finished;" in log:
-        break
-    time.sleep(.5)
-else:
-    raise AssertionError("Model did not recover after scrolling")
-(METRICS/"scroll-timings.txt").write_text(log,encoding="utf-8")
-assert "response displayed progressively" in log,log
-nodes=wait_visible("Dernier message","Générer localement")
-tap(nodes["Dernier message"])
-wait_visible("Copier la réponse")
-assert "Dernier message" not in view(), "Failed to return to the bottom"
-print("PASS : défilement pendant le calcul, reprise du flux et retour à la réponse",flush=True)
+    assert log.count("chat scrolled during inference")>=6, log
+    assert "generation finished;" not in log, "No overlap with token generation"
+    # Wait for the response to continue off screen, then rejoin the live chat.
+    time.sleep(1)
+    reading=wait_visible("Dernier message","Arrêter")
+    if not prefix:
+        assert not any(n.get("class")=="android.widget.EditText" and "trip to the moon" in text
+                       for text,n in reading.items()),"Sent question still in composer"
+    tap(reading["Dernier message"])
+    time.sleep(.6)
+    reset_frames()
+    time.sleep(4)
+    record_phase(prefix+"07-reponse-sans-geste")
+    assert measurements[prefix+"07-reponse-sans-geste"]["frames"]>=3, "Live text did not resume"
+    capture(prefix+"18-redaction")
+    # Keep the original text-only test above. Separately measure the default
+    # animator scale on the CI emulator for both APKs, restoring it afterwards.
+    if os.environ.get("GITHUB_ACTIONS")=="true" and any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
+        scale=adb("shell","settings","get","global","animator_duration_scale").strip()
+        try:
+            adb("shell","settings","put","global","animator_duration_scale","1")
+            time.sleep(.5)
+            reset_frames()
+            time.sleep(4)
+            record_phase(prefix+"08-reponse-animations")
+            assert measurements[prefix+"08-reponse-animations"]["frames"]>=3
+            assert "generation finished;" not in adb("logcat","-d","-s","ClaudeNative:D"),"Short generation"
+        finally:
+            if scale=="null":adb("shell","settings","delete","global","animator_duration_scale")
+            else:adb("shell","settings","put","global","animator_duration_scale",scale)
+    # Check that scrolling up again sticks even after the final text replaces the preview.
+    adb("shell","input","swipe","540","460","540","1650","800")
+    deadline=time.monotonic()+300
+    while time.monotonic()<deadline:
+        log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+        if "generation finished;" in log:
+            break
+        time.sleep(.5)
+    else:
+        raise AssertionError("Model did not recover after scrolling")
+    (METRICS/(prefix+"scroll-timings.txt")).write_text(log,encoding="utf-8")
+    assert "response displayed progressively" in log,log
+    nodes=wait_visible("Dernier message","Générer localement")
+    tap(nodes["Dernier message"])
+    wait_visible("Copier la réponse")
+    assert "Dernier message" not in view(), "Failed to return to the bottom"
+    print("PASS : défilement pendant le calcul, reprise du flux et retour à la réponse",flush=True)
+
+
+def compare_release():
+    # The disposable CI emulator is the only supported target for APK swaps.
+    # Reuse the production upgrade fixture when available. The first paired
+    # PR run uses the published 1.1.1 APK, pinned to its release digest.
+    if os.environ.get("GITHUB_ACTIONS")!="true":return
+    if not any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
+        raise RuntimeError("Comparison requires the CI emulator")
+    runner=Path(os.environ["RUNNER_TEMP"])
+    previous=runner/"previous-claude"/"IA-Locale-Studio.apk"
+    if not previous.exists():
+        if Path("VERSION").read_text().strip()!="1.1.2":return
+        previous=runner/"compare-1.1.1.apk"
+        subprocess.run(["curl","-fsSL","--retry","2","--max-time","120",
+            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.1/IA-Locale-Studio.apk",
+            "-o",str(previous)],check=True)
+        if hashlib.sha256(previous.read_bytes()).hexdigest()!="43c7614a504c7980b8b36d1c6164536f059d1f05bfc15038b1396975f8f23cf4":
+            raise RuntimeError("Unexpected baseline APK")
+    # Transfer only the verified public GGUF. No copy of app preferences,
+    # databases, credentials or user documents is needed.
+    adb("shell","am","force-stop",PACKAGE)
+    files=private("ls","files/models").splitlines()
+    model=next(n for n in files if re.fullmatch(r"modele-[0-9a-f-]+[.]gguf",n.strip())).strip()
+    weights=subprocess.check_output(["adb","exec-out","run-as",PACKAGE,"cat","files/models/"+model],timeout=120)
+    if hashlib.sha256(weights).hexdigest()!="2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d":
+        raise RuntimeError("Unexpected benchmark model")
+    def put(path,data):
+        subprocess.run(["adb","shell","-T",f"run-as {PACKAGE} sh -c 'cat > {path}'"],
+                       input=data,check=True,timeout=120)
+    adb("uninstall",PACKAGE)
+    adb("install",str(previous))
+    try:
+        private("mkdir","-p","files/models","shared_prefs")
+        put("files/models/benchmark.gguf",weights)
+        put("shared_prefs/MainActivity.xml",b'<map><string name="model">benchmark.gguf</string>'
+            b'<string name="name-benchmark.gguf">SmolLM2-135M-Instruct</string></map>')
+        measure_chat("reference-")
+    finally:
+        adb("uninstall",PACKAGE)
+        adb("install",sys.argv[1])
+    print("PASS : comparaison des deux APK sur le même émulateur",flush=True)
+
+
+measure_chat()
+# The long history leaves enough real prefill time to test cancellation.
+question="Continue this story"
+enter_prompt(question)
+tap(wait_visible("Générer localement")["Générer localement"])
+tap(wait_visible("Arrêter")["Arrêter"])
+after=wait_visible("Génération annulée.","Générer localement")
+assert after[question]["class"]=="android.widget.EditText", "Cancelled message was lost"
+tap(after["Générer localement"])
+wait_visible("Arrêter")
+enter_prompt("Next draft")
+tap(wait_visible("Arrêter")["Arrêter"])
+after=wait_visible("Génération annulée.","Générer localement")
+assert after["Next draft"]["class"]=="android.widget.EditText", "New draft was overwritten"
+print("PASS : annulation avec restauration et protection du brouillon suivant",flush=True)
+compare_release()
 
 # Preserve the original migration and pagination test on a clean install.
 adb("shell","am","force-stop",PACKAGE)

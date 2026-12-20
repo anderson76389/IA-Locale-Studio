@@ -33,6 +33,13 @@ final class InferencePolicy {
             return new InferencePolicy(Math.min(4,spare),256,0,120,30000);
         return new InferencePolicy(Math.min(3,spare),256,0,180,15000);
     }
+    // Only the foreground chat has a display-synchronised consumer. Keep
+    // the WebUI cadence and all thermal / power restrictions unchanged.
+    int chatSnapshotMs(){
+        if(snapshotMs==180)return 96;
+        if(snapshotMs==120)return 64;
+        return snapshotMs;
+    }
     boolean allowCache(long fileBytes,long availableBytes,boolean lowRam,boolean lowMemory,boolean foreground,boolean media){
         // Avoid keeping weights resident while a video/audio/image is encoded
         // or while Android needs the memory for another app.
@@ -42,6 +49,9 @@ final class InferencePolicy {
      * fling, but let a stationary press expire without waiting for ACTION_UP. */
     static final class Motion {
         private long until,nextHint;
+        private boolean reading;
+        void scroll(int remaining,int slop){reading=remaining>slop;}
+        boolean follow(int remaining,int threshold){return !reading&&remaining<=threshold;}
         boolean moved(long now){
             until=now+96;
             if(now<nextHint)return false;
@@ -49,6 +59,6 @@ final class InferencePolicy {
             return true;
         }
         long delay(long now){return Math.max(0,until-now);}
-        void reset(){until=nextHint=0;}
+        void reset(){until=nextHint=0;reading=false;}
     }
 }

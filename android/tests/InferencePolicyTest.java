@@ -10,6 +10,8 @@ public final class InferencePolicyTest {
         require(auto.threads==3&&auto.batch==256&&auto.poll==0&&auto.snapshotMs==180&&auto.cacheMs==15000,"auto");
         require(eco.threads==2&&eco.batch==128&&eco.poll==0&&eco.cacheMs==0,"eco");
         require(fast.threads==4&&fast.batch==256&&fast.poll==0&&fast.cacheMs==30000,"fast");
+        require(auto.chatSnapshotMs()==96&&fast.chatSnapshotMs()==64,"native chat");
+        require(fast.snapshotMs==120&&eco.chatSnapshotMs()==250,"web and economy");
         for(String mode:new String[]{"auto","eco","fast","unknown",null}){
             for(int cores=4;cores<=16;cores++){
                 InferencePolicy p=InferencePolicy.choose(mode,cores,false,0);
@@ -21,6 +23,7 @@ public final class InferencePolicyTest {
             require(saver.threads<=2&&saver.cacheMs==0&&saver.poll==0,"battery saver override");
             InferencePolicy moderate=InferencePolicy.choose(mode,8,false,2);
             require(moderate.threads<=2&&moderate.cacheMs==0,"thermal moderate");
+            require(hot.chatSnapshotMs()==350&&saver.chatSnapshotMs()==250&&moderate.chatSnapshotMs()==250,"limited chat");
             require(InferencePolicy.choose(mode,1,false,0).threads==1,"one core");
         }
         require(auto.allowCache(100*m,1400*m,false,false,true,false),"eligible foreground chat");
@@ -33,7 +36,15 @@ public final class InferencePolicyTest {
         require(!motion.moved(1016)&&motion.delay(1016)==96,"merge rapid moves");
         require(motion.moved(1032)&&motion.delay(1110)==18,"fling extends deadline");
         require(motion.delay(1128)==0,"stationary finger does not block generation");
+        require(motion.follow(60,96),"auto-follow before user input");
+        motion.scroll(60,6);
+        require(!motion.follow(60,96),"preserve small manual scroll");
+        require(!motion.follow(600,96),"hold position while the reply grows");
+        motion.scroll(2,6);
+        require(motion.follow(2,96),"manual return to bottom");
+        motion.scroll(60,6);
         motion.moved(1130);motion.reset();
+        require(motion.follow(60,96),"jump resets reading lock");
         require(motion.delay(1130)==0&&motion.moved(1131),"new session");
         System.out.println("PASS: adaptive CPU, batch and polling budgets; thermal override, bounded cache and UI delivery");
     }

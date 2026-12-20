@@ -23,7 +23,7 @@ import (
     "time"
 )
 
-var appVersion = "1.1.1"
+var appVersion = "1.1.2"
 const updateRepo = "anderson76389/IA-Locale-Studio"
 const updateMax = 200 << 20
 var versionPattern = regexp.MustCompile("^v?([0-9]{1,6})\\.([0-9]{1,6})\\.([0-9]{1,6})$")

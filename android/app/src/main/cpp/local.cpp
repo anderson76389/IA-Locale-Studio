@@ -7,7 +7,7 @@
 #include <vector>
 #include <algorithm>
 #include <chrono>
-#include <thread>
+#include <condition_variable>
 #include <cstdint>
 #include <utility>
 #include <android/log.h>
@@ -17,12 +17,14 @@ static std::atomic<bool> stopped{false};
 // Only the inference worker sleeps. The UI publishes a short-lived hint,
 // never waits on the model lock and never interrupts a decode.
 static std::atomic<int64_t> frame_until{0};
+static std::mutex pause_mutex;
+static std::condition_variable pause_changed;
 static int64_t monotonic_ms(){
   using namespace std::chrono;
   return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_reserveFrameNative(JNIEnv*,jclass,jint ms){
-  frame_until.store(monotonic_ms()+std::clamp((int)ms,0,48),std::memory_order_relaxed);
+  frame_until.store(monotonic_ms()+std::clamp((int)ms,0,80),std::memory_order_relaxed);
 }
 struct FrameBudget {
   int64_t resume_until=0;
@@ -30,15 +32,19 @@ struct FrameBudget {
     if(!frame_until.load(std::memory_order_relaxed))return;
     auto now=monotonic_ms();
     if(now<resume_until)return;
-    const auto deadline=frame_until.exchange(0,std::memory_order_relaxed);
-    if(deadline<=now)return;
-    // Do not chase new hints indefinitely. Preserve forward progress even
-    // under continuous motion and check Stop at least once per sleep slice.
-    while(!stopped.load()&&now<deadline){
-      std::this_thread::sleep_for(std::chrono::milliseconds(std::min<int64_t>(3,deadline-now)));
+    // Sleep until the end of the gesture reservation or cancellation, not
+    // every 3 ms. Merge overlapping input hints but always leave time for
+    // inference to progress during sustained scrolling.
+    const auto limit=now+160;
+    std::unique_lock<std::mutex> lock(pause_mutex);
+    while(now<limit&&!stopped.load()){
+      auto deadline=std::min(limit,frame_until.exchange(0,std::memory_order_relaxed));
+      if(deadline<=now)break;
+      pause_changed.wait_for(lock,std::chrono::milliseconds(deadline-now),
+                             []{return stopped.load();});
       now=monotonic_ms();
     }
-    resume_until=now+6;
+    resume_until=now+4;
   }
 };
 static std::once_flag initialized;
@@ -59,7 +65,14 @@ extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_releaseNa
 }
 static void fail(JNIEnv *env, const char *msg) { env->ThrowNew(env->FindClass("java/lang/IllegalStateException"),msg); }
 extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_resetStop(JNIEnv*,jclass){frame_until.store(0);stopped=false;}
-extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_stopNative(JNIEnv*,jclass){stopped=true;frame_until.store(0);}
+extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_stopNative(JNIEnv*,jclass){
+  {
+    std::lock_guard<std::mutex> lock(pause_mutex);
+    stopped=true;
+    frame_until.store(0);
+  }
+  pause_changed.notify_all();
+}
 extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_generateNative(JNIEnv *env,jclass,jstring path,jbyteArray input,jint max_tokens,jint threads,jint batch_size,jint poll,jint snapshot_ms,jstring grammar,jstring cache_key,jboolean keep_model,jobject listener) {
   std::lock_guard<std::mutex> lock(execution);
   try {
@@ -158,7 +171,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     }
     bool sent=false;
     size_t sent_bytes=0;
-    int generated_tokens=0;
+    int generated_tokens=0, snapshots=0;
+    const auto cadence=std::chrono::milliseconds(std::clamp((int)snapshot_ms,64,350));
     auto last=std::chrono::steady_clock::now();
     int limit=std::min({(int)max_tokens,1024,2048-(int)tokens.size()});
     for(int i=0;i<limit && !stopped;i++){
@@ -171,7 +185,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       // Send the first snapshot immediately. Coalesce subsequent changes
       // according to the policy to reduce allocations and UI layout passes.
       auto now=std::chrono::steady_clock::now();
-      if(on_chunk && out.size()>sent_bytes && (!sent || now-last>=std::chrono::milliseconds(std::clamp((int)snapshot_ms,120,350)))){
+      if(on_chunk && out.size()>sent_bytes && (!sent || now-last>=cadence)){
         // Do not copy the growing prefix over JNI for each update.
         const auto count=static_cast<jsize>(out.size()-sent_bytes);
         jbyteArray snapshot=env->NewByteArray(count);
@@ -184,7 +198,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
           auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(now-request_start).count();
           __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","first response snapshot; latency_ms=%lld",(long long)ms);
         }
-        sent=true;sent_bytes=out.size();last=now;
+        ++snapshots;sent=true;sent_bytes=out.size();last=now;
       }
       if(i+1<limit)budget.yield_for_ui();
       if(i+1<limit && !stopped && llama_decode(ctx.get(),llama_batch_get_one(&token,1))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec de la generation");
@@ -206,7 +220,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","model cached");
     }
     auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-request_start).count();
-    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","generation finished; tokens=%d elapsed_ms=%lld threads=%d",generated_tokens,(long long)elapsed,(int)threads);
+    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","generation finished; tokens=%d elapsed_ms=%lld threads=%d snapshots=%d",generated_tokens,(long long)elapsed,(int)threads,snapshots);
     return result;
   } catch(const std::exception &e){if(!env->ExceptionCheck())fail(env,e.what());return nullptr;}
 }

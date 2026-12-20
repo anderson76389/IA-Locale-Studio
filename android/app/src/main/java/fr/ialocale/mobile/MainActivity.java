@@ -34,16 +34,24 @@ public final class MainActivity extends Activity {
     private ScrollView chatScroll;
     private boolean fingerOnChat,scrollLogged;
     private final InferencePolicy.Motion motion=new InferencePolicy.Motion();
-    private boolean constrainedCpu;
+    private volatile boolean parkedStream;
+    private void wakeStream(){
+        if(!parkedStream)return;
+        parkedStream=false;
+        signalStream();
+    }
     private void prioritizeScroll(){
+        if(replyCursor!=null)replyCursor.hide();
         if(activeStream!=null&&motion.moved(android.os.SystemClock.uptimeMillis()))
-            reserveFrameNative(48);
+            reserveFrameNative(80);
     }
     private long scrollEpoch;
     private android.view.ViewTreeObserver.OnPreDrawListener scrollFollow;
     private ResponseBuffer activeStream;
     private TextView liveAnswer;
-    private boolean streamShown,unreadOffscreen;
+    private ReplyCursor replyCursor;
+    private String submittedDraft="";
+    private boolean streamShown;
     private final android.graphics.Rect visibleAnswer=new android.graphics.Rect();
     private final Runnable expireCache = this::releaseModelSoon;
     // Post from the worker straight to the main choreographer. Merge chunks
@@ -67,7 +75,7 @@ public final class MainActivity extends Activity {
     // Called from JNI's worker via ResponseBuffer. No polling and at most
     // one pending UI delivery, even if rendering is temporarily delayed.
     private void signalStream(){
-        if(streamAccepting&&foreground&&streamScheduled.compareAndSet(false,true)){
+        if(streamAccepting&&!parkedStream&&foreground&&streamScheduled.compareAndSet(false,true)){
             // JNI already coalesces snapshots. A second 180 ms gate makes
             // the text stall when delivery narrowly misses a refresh.
             frames.postFrameCallback(streamTick);
@@ -484,7 +492,8 @@ public final class MainActivity extends Activity {
     private boolean nearBottom(){
         if(chatScroll==null || chatScroll.getChildCount()==0)return false;
         int remaining=chatScroll.getChildAt(0).getHeight()-chatScroll.getHeight()-chatScroll.getScrollY();
-        return remaining<=dp(96);
+        // Once the reader moves up, don't pull them down on the next line.
+        return motion.follow(remaining,dp(96));
     }
 
     private void clearFollow(){
@@ -515,15 +524,19 @@ public final class MainActivity extends Activity {
         boolean follow=nearBottom();
         // Keep unseen fragments in the existing buffer rather than remeasure
         // the conversation when its reader is several messages above the reply.
-        unreadOffscreen=!follow&&!liveAnswer.getLocalVisibleRect(visibleAnswer);
-        if(unreadOffscreen)return;
-        boolean firstPart=!activeStream.hasTail();
+        if(!follow&&!liveAnswer.getLocalVisibleRect(visibleAnswer)){
+            // The producer keeps buffering. Only a viewport change needs
+            // to wake the main thread while the answer is entirely hidden.
+            if(replyCursor!=null)replyCursor.hide();
+            parkedStream=true;
+            return;
+        }
         String chunk=activeStream.nextFrame(frameTime,streamShown&&!fingerOnChat?revealInterval:0);
         if(activeStream.hasTail())signalStream();
         if(chunk==null)return;
-        if(constrainedCpu&&firstPart)reserveFrameNative(8);
         int lines=liveAnswer.getLineCount();
         liveAnswer.append(chunk);
+        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance(!activeStream.hasTail());
         if(!streamShown){
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
@@ -535,9 +548,10 @@ public final class MainActivity extends Activity {
         streamAccepting=false;
         frames.removeFrameCallback(streamTick);
         streamScheduled.set(false);
+        if(replyCursor!=null){replyCursor.close();replyCursor=null;}
         if(liveAnswer!=null)liveAnswer.setTextIsSelectable(true);
         activeStream=null;
-        unreadOffscreen=false;motion.reset();
+        parkedStream=false;motion.reset();
         liveAnswer=null;
     }
 
@@ -990,7 +1004,9 @@ public final class MainActivity extends Activity {
         readingPane.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
         Button newest=MobileChrome.icon(this,"latest","Dernier message",false,v->{
             clearFollow();
+            motion.reset();
             scroll.scrollTo(0,Math.max(0,root.getHeight()-scroll.getHeight()));
+            wakeStream();
         });
         newest.setVisibility(View.INVISIBLE);
         MobileChrome.configure(newest,MobileChrome.CONTAINER_HIGH,MobileChrome.TEXT,24);
@@ -1003,17 +1019,21 @@ public final class MainActivity extends Activity {
         Runnable updateJump=()->newest.setVisibility(nearBottom()?View.INVISIBLE:View.VISIBLE);
         scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
             if(activeStream!=null&&y!=oldY&&(fingerOnChat||motion.delay(android.os.SystemClock.uptimeMillis())>0)){
+                motion.scroll(root.getHeight()-scroll.getHeight()-y,dp(6));
                 prioritizeScroll();
                 if(fingerOnChat&&!scrollLogged){
                     scrollLogged=true;
                     android.util.Log.d("ClaudeUI","chat scrolled during inference");
                 }
             }
-            if(unreadOffscreen)signalStream();
+            if(parkedStream&&y>oldY)wakeStream();
             updateJump.run();
         });
         root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());
-        scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());
+        scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            updateJump.run();
+            if(b-t!=ob-ot||r-l!=or-ol)wakeStream();
+        });
         screen.addView(readingPane,new LinearLayout.LayoutParams(-1,0,1));
         connection = label("", 11);
         connection.setTextColor(MobileChrome.MUTED);
@@ -1159,7 +1179,8 @@ public final class MainActivity extends Activity {
         state.putString("workshop", workshop);
         state.putString("thread", thread);
         // Android transports activity state in a size-limited Binder transaction.
-        state.putString("draft", prompt.getText().subSequence(0, Math.min(prompt.length(), 6000)).toString());
+        state.putString("draft",prompt.length()==0?submittedDraft:
+            prompt.getText().subSequence(0,Math.min(prompt.length(),6000)).toString());
         state.putBoolean("exporting", exporting != null);
         state.putBoolean("reopen-appearance",reopenAppearance);
         if(cameraCapture!=null)state.putString("camera-capture",cameraCapture.getName());
@@ -2435,7 +2456,7 @@ public final class MainActivity extends Activity {
         }
     }
     @Override protected void onResume(){
-        super.onResume();foreground=true;if(connection!=null)refreshNetwork();if(activeStream!=null)signalStream();
+        super.onResume();foreground=true;if(connection!=null)refreshNetwork();if(activeStream!=null){parkedStream=false;signalStream();}
         boolean online=hasInternetRoute();
         if(online&&!updateWasOnline)nextAutomaticCheck=0;
         updateWasOnline=online;
@@ -2443,6 +2464,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop(){
         foreground=false;unregisterUpdateNetwork();
+        if(replyCursor!=null)replyCursor.hide();
         fingerOnChat=false;motion.reset();
         frames.removeFrameCallback(streamTick);streamScheduled.set(false);
         clearFollow();
@@ -2583,18 +2605,20 @@ public final class MainActivity extends Activity {
         final String cacheKey=selected.getAbsolutePath()+":"+selected.length()+":"+selected.lastModified();
         final ResponseBuffer buffer=creating?null:new ResponseBuffer(this::signalStream);
         ui.removeCallbacks(expireCache);
-        // The submitted prompt stays available for editing. Release the IME
-        // and blinking cursor until the user actually starts the next draft.
+        // Leave the composer available for the next draft. Keep a fallback
+        // for cancellation, failed inference and Android process recreation.
         if(!test&&prompt.hasFocus()){
             hideKeyboard();
             prompt.clearFocus();
         }
         busy=true;cancelled.set(false);resetStop();refresh();
         output.setText("");
-        state.setText("Calcul local… (aucune requête Internet)");
+        state.setText("Calcul local…");
         final TextView pendingQuestion;
         final TextView pendingAnswer;
         if(!creating&&!test){
+            submittedDraft=prompt.getText().toString();
+            prompt.setText("");
             pendingQuestion=addQuestion(q);
             pendingAnswer=addAnswer("",q,-1);
             if(previousThread==null)conversationTitle.setText(q);
@@ -2604,13 +2628,14 @@ public final class MainActivity extends Activity {
         }
         if(buffer!=null){
             // Keep coarser single updates under battery / thermal pressure.
-            revealInterval=policy.snapshotMs<=180?policy.snapshotMs:0;
+            revealInterval=policy.chatSnapshotMs()<=96?policy.chatSnapshotMs():0;
             motion.reset();scrollLogged=false;
-            constrainedCpu=Runtime.getRuntime().availableProcessors()<=4;
+            parkedStream=false;
             activeStream=buffer;
             liveAnswer=pendingAnswer;
             liveAnswer.setTextIsSelectable(false);
             liveAnswer.setText("",TextView.BufferType.EDITABLE);
+            if(!test&&revealInterval>0)replyCursor=new ReplyCursor(liveAnswer,dp(8));
             streamShown=false;
             streamAccepting=true;
             followBottom(true);
@@ -2620,7 +2645,7 @@ public final class MainActivity extends Activity {
                 String context=creating||test?"":personal.context();
                 String recent=previousThread==null||test?"":conversations.recent(previousThread,context.isEmpty()?2200:1200);
                 String request=creating?MediaWorkshop.instructions(kind)+q:recent+context+(coding?"Réponds avec du code et des explications utiles :\n"+q:q);
-                byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,policy.threads,policy.batch,policy.poll,policy.snapshotMs,creating?MediaWorkshop.grammar(kind):null,cacheKey,retain,buffer);
+                byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,policy.threads,policy.batch,policy.poll,buffer!=null?policy.chatSnapshotMs():policy.snapshotMs,creating?MediaWorkshop.grammar(kind):null,cacheKey,retain,buffer);
                 if(cancelled.get())throw new IOException("Génération annulée");
                 if(result==null)throw new IOException("Réponse locale indisponible");
                 String answer=new String(result,StandardCharsets.UTF_8);
@@ -2646,7 +2671,7 @@ public final class MainActivity extends Activity {
                     if(!test){
                         thread=nextThread;
                         displayReply(pendingAnswer,answer,formatted);
-                        if(prompt.getText().toString().trim().equals(q))prompt.setText("");
+                        submittedDraft="";
                     }else output.setText(answer);
                     finishJob(test?"Test local réussi.":"Génération terminée · réponse locale.");
                     followBottom(follow);
@@ -2657,7 +2682,15 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(isDestroyed())return;
                     endStream();
-                    if(pendingQuestion!=null)messages.removeView(pendingQuestion);
+                    if(pendingQuestion!=null){
+                        messages.removeView(pendingQuestion);
+                        if(prompt.length()==0){
+                            prompt.setText(submittedDraft);
+                            prompt.setSelection(prompt.length());
+                        }
+                        submittedDraft="";
+                        if(previousThread==null)conversationTitle.setText(workshop);
+                    }
                     if(pendingAnswer!=null&&pendingAnswer!=output)messages.removeView((View)pendingAnswer.getParent());
                     if(test)output.setText("");
                     finishJob(cancelled.get()?"Génération annulée.":"Génération : "+e.getMessage());
