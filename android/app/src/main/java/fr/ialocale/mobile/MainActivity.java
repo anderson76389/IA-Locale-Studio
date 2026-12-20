@@ -30,6 +30,7 @@ public final class MainActivity extends Activity {
     private volatile boolean foreground;
     private volatile boolean streamAccepting;
     private int revealInterval;
+    private boolean limitedCpu;
     private long previewRevision;
     private ScrollView chatScroll;
     private boolean fingerOnChat,scrollLogged;
@@ -41,9 +42,9 @@ public final class MainActivity extends Activity {
         signalStream();
     }
     private void prioritizeScroll(){
+        if(activeStream==null)return;
         if(replyCursor!=null)replyCursor.hide();
-        if(activeStream!=null&&motion.moved(android.os.SystemClock.uptimeMillis()))
-            reserveFrameNative(80);
+        if(motion.moved(android.os.SystemClock.uptimeMillis()))reserveFrameNative(80);
     }
     private long scrollEpoch;
     private android.view.ViewTreeObserver.OnPreDrawListener scrollFollow;
@@ -522,21 +523,24 @@ public final class MainActivity extends Activity {
     private void drainStream(long frameTime){
         if(activeStream==null || liveAnswer==null || cancelled.get())return;
         boolean follow=nearBottom();
-        // Keep unseen fragments in the existing buffer rather than remeasure
-        // the conversation when its reader is several messages above the reply.
-        if(!follow&&!liveAnswer.getLocalVisibleRect(visibleAnswer)){
+        // A tall answer can still intersect the viewport while the last
+        // line is completely off screen. Do not reflow it under the reader.
+        if(!follow&&(!liveAnswer.getLocalVisibleRect(visibleAnswer)
+                ||visibleAnswer.bottom<liveAnswer.getHeight()-liveAnswer.getLineHeight())){
             // The producer keeps buffering. Only a viewport change needs
-            // to wake the main thread while the answer is entirely hidden.
+            // to wake the main thread while the last line is hidden.
             if(replyCursor!=null)replyCursor.hide();
             parkedStream=true;
             return;
         }
-        String chunk=activeStream.nextFrame(frameTime,streamShown&&!fingerOnChat?revealInterval:0);
-        if(activeStream.hasTail())signalStream();
+        boolean compact=limitedCpu||liveAnswer.length()>=512||System.nanoTime()-frameTime>8_000_000L;
+        String chunk=activeStream.nextFrame(frameTime,streamShown&&!fingerOnChat?revealInterval:0,compact);
+        if(activeStream.hasTail()&&streamScheduled.compareAndSet(false,true))
+            frames.postFrameCallbackDelayed(streamTick,activeStream.delayMs(System.nanoTime()));
         if(chunk==null)return;
         int lines=liveAnswer.getLineCount();
         liveAnswer.append(chunk);
-        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance(!activeStream.hasTail());
+        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance();
         if(!streamShown){
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
@@ -2628,6 +2632,7 @@ public final class MainActivity extends Activity {
         }
         if(buffer!=null){
             // Keep coarser single updates under battery / thermal pressure.
+            limitedCpu=policy.threads==1;
             revealInterval=policy.chatSnapshotMs()<=96?policy.chatSnapshotMs():0;
             motion.reset();scrollLogged=false;
             parkedStream=false;

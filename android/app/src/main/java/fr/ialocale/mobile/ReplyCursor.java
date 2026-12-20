@@ -1,6 +1,5 @@
 package fr.ialocale.mobile;
 
-import android.animation.ValueAnimator;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Layout;
 import android.view.View;
@@ -15,7 +14,10 @@ final class ReplyCursor implements ViewTreeObserver.OnPreDrawListener {
     private final ViewGroup turn;
     private final View dot;
     private final int size;
-    private boolean dirty,fade;
+    private boolean dirty,visible;
+    // Keep one steady dot while tokens arrive. Expire it after a quiet
+    // period without animating alpha on every frame between snapshots.
+    private final Runnable expire=this::hide;
 
     ReplyCursor(TextView answer,int size){
         this.answer=answer;
@@ -33,9 +35,8 @@ final class ReplyCursor implements ViewTreeObserver.OnPreDrawListener {
         answer.getViewTreeObserver().addOnPreDrawListener(this);
     }
 
-    void advance(boolean endOfBurst){
+    void advance(){
         dirty=true;
-        fade=endOfBurst;
     }
 
     @Override public boolean onPreDraw(){
@@ -49,18 +50,22 @@ final class ReplyCursor implements ViewTreeObserver.OnPreDrawListener {
                 ?layout.getLineRight(line)+size*.5f:layout.getLineLeft(line)-size*1.5f);
         float y=answer.getTotalPaddingTop()+(layout.getLineTop(line)+layout.getLineBottom(line)-size)*.5f;
         if(x<0||x+size>answer.getWidth()){hide();return true;}
-        dot.animate().cancel();
         dot.setTranslationX(answer.getLeft()+x);
         dot.setTranslationY(answer.getTop()+y);
-        dot.setAlpha(.85f);
-        if(fade&&ValueAnimator.areAnimatorsEnabled())
-            dot.animate().alpha(0f).setDuration(100).start();
+        if(!visible){
+            dot.setAlpha(.85f);
+            visible=true;
+        }
+        answer.removeCallbacks(expire);
+        answer.postDelayed(expire,320);
         return true;
     }
 
     void hide(){
         dirty=false;
-        dot.animate().cancel();
+        if(!visible)return;
+        visible=false;
+        answer.removeCallbacks(expire);
         dot.setAlpha(0f);
     }
 

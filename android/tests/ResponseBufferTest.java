@@ -97,6 +97,38 @@ public final class ResponseBufferTest {
             }
             equal(false,paced.hasTail());
         }
+        // A constrained renderer does at most three text layouts per
+        // normal 96 ms burst and catches up on the first frame after a fling.
+        paced.onChunk("abcdefghijkl".getBytes(StandardCharsets.UTF_8));
+        equal("abcd",paced.nextFrame(0,96,true));
+        equal(25L,paced.delayMs(0));
+        equal(null,paced.nextFrame(16_666_667L,96,false));
+        equal("efgh",paced.nextFrame(33_333_334L,96,false));
+        equal("ijkl",paced.nextFrame(130_000_000L,96,true));
+        equal(0L,paced.delayMs(130_000_000L));
+        paced.onChunk("🌸éxy".getBytes(StandardCharsets.UTF_8));
+        equal("🌸",paced.nextFrame(0,96,true));
+        equal("é",paced.nextFrame(33_333_334L,96,true));
+        paced.onChunk(" z".getBytes(StandardCharsets.UTF_8));
+        equal("xy z",paced.nextFrame(42_000_000L,96,true));
+        for(int hz:new int[]{60,90,120,144}){
+            for(int interval:new int[]{64,96}){
+                for(int size=1;size<=64;size++){
+                    String value="v".repeat(size);
+                    paced.onChunk(value.getBytes(StandardCharsets.UTF_8));
+                    StringBuilder seen=new StringBuilder();
+                    int layouts=0;
+                    for(long time=0;time<=120_000_000L;time+=1_000_000_000L/hz){
+                        String part=paced.nextFrame(time,interval,true);
+                        if(part!=null){seen.append(part);layouts++;}
+                        if(!paced.hasTail())break;
+                        equal(true,paced.delayMs(time)<=33); // Never wait longer than a text slot.
+                    }
+                    equal(value,seen.toString());
+                    equal(Math.min(size,interval==64?2:3),layouts);
+                }
+            }
+        }
         long m=1024L*1024L;
         equal(true,ResponseBuffer.shouldCache(100*m,1400*m,false,false));
         equal(false,ResponseBuffer.shouldCache(100*m,1200*m,false,false));
