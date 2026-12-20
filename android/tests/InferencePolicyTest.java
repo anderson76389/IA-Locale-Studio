@@ -33,7 +33,15 @@ public final class InferencePolicyTest {
         require(!motion.moved(1016)&&motion.delay(1016)==96,"merge rapid moves");
         require(motion.moved(1032)&&motion.delay(1110)==18,"fling extends deadline");
         require(motion.delay(1128)==0,"stationary finger does not block generation");
+        require(motion.follow(60,96),"auto-follow before user input");
+        motion.scroll(60,6);
+        require(!motion.follow(60,96),"preserve small manual scroll");
+        require(!motion.follow(600,96),"hold position while the reply grows");
+        motion.scroll(2,6);
+        require(motion.follow(2,96),"manual return to bottom");
+        motion.scroll(60,6);
         motion.moved(1130);motion.reset();
+        require(motion.follow(60,96),"jump resets reading lock");
         require(motion.delay(1130)==0&&motion.moved(1131),"new session");
         System.out.println("PASS: adaptive CPU, batch and polling budgets; thermal override, bounded cache and UI delivery");
     }

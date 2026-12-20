@@ -22,7 +22,7 @@ static int64_t monotonic_ms(){
   return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_reserveFrameNative(JNIEnv*,jclass,jint ms){
-  frame_until.store(monotonic_ms()+std::clamp((int)ms,0,48),std::memory_order_relaxed);
+  frame_until.store(monotonic_ms()+std::clamp((int)ms,0,80),std::memory_order_relaxed);
 }
 struct FrameBudget {
   int64_t resume_until=0;
@@ -38,7 +38,7 @@ struct FrameBudget {
       std::this_thread::sleep_for(std::chrono::milliseconds(std::min<int64_t>(3,deadline-now)));
       now=monotonic_ms();
     }
-    resume_until=now+6;
+    resume_until=now+4;
   }
 };
 static std::once_flag initialized;
