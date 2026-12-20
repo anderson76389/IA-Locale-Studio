@@ -54,12 +54,21 @@ final class ResponseBuffer {
     private String batch="";
     private int offset,slots;
     private long started;
+    private static final long FRAME_NS=16_666_667L;
+    private long stepNs=FRAME_NS;
     private final java.text.BreakIterator boundaries=
         java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);
 
     boolean hasTail(){return offset<batch.length();}
 
     String nextFrame(long nanos,int intervalMs){
+        return nextFrame(nanos,intervalMs,false);
+    }
+
+    // Only the text cadence changes. Touch and scrolling keep the display's
+    // native refresh rate. Latch the step per snapshot so a late frame
+    // cannot rewind the cursor or extend the burst.
+    String nextFrame(long nanos,int intervalMs,boolean compact){
         boolean pace=intervalMs>0;
         String fresh=take();
         if(fresh!=null){
@@ -69,7 +78,8 @@ final class ResponseBuffer {
             started=nanos;
             // Spread a normal burst over its model interval. Dividing by a
             // fixed chunk size used to leave a large gap for 8-12 characters.
-            slots=Math.min(11,Math.max(1,(intervalMs*60+500)/1000));
+            stepNs=compact?2*FRAME_NS:FRAME_NS;
+            slots=Math.min(11,Math.max(1,(intervalMs*(compact?30:60)+500)/1000));
             // Do not pace a backlog after scrolling or resuming the app.
             pace=pace&&!behind&&batch.length()<=64;
             if(pace)boundaries.setText(batch);
@@ -78,7 +88,7 @@ final class ResponseBuffer {
         long age=Math.max(0,nanos-started);
         int end=batch.length();
         if(pace&&age<intervalMs*1_000_000L){
-            int elapsedFrames=(int)((age+8_333_333L)/16_666_667L);
+            int elapsedFrames=(int)((age+FRAME_NS/2)/stepNs);
             int frameCount=Math.min(slots,batch.length());
             int target=(batch.length()*(elapsedFrames+1)+frameCount-1)/frameCount;
             // Faster displays may tick twice per slot. Never submit the same

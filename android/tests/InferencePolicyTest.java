@@ -11,6 +11,12 @@ public final class InferencePolicyTest {
         require(eco.threads==2&&eco.batch==128&&eco.poll==0&&eco.cacheMs==0,"eco");
         require(fast.threads==4&&fast.batch==256&&fast.poll==0&&fast.cacheMs==30000,"fast");
         require(auto.chatSnapshotMs()==96&&fast.chatSnapshotMs()==64,"native chat");
+        for(int cores=1;cores<=2;cores++){
+            InferencePolicy limited=InferencePolicy.choose("auto",cores,false,0);
+            require(limited.threads==1&&limited.chatSnapshotMs()==166&&limited.snapshotMs==180,"single worker chat");
+            require(InferencePolicy.choose("auto",cores,true,0).chatSnapshotMs()==250,"single worker saver");
+            require(InferencePolicy.choose("auto",cores,false,3).chatSnapshotMs()==350,"single worker hot");
+        }
         require(fast.snapshotMs==120&&eco.chatSnapshotMs()==250,"web and economy");
         for(String mode:new String[]{"auto","eco","fast","unknown",null}){
             for(int cores=4;cores<=16;cores++){

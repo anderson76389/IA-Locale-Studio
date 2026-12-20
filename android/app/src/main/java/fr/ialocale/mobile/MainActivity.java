@@ -41,9 +41,9 @@ public final class MainActivity extends Activity {
         signalStream();
     }
     private void prioritizeScroll(){
+        if(activeStream==null)return;
         if(replyCursor!=null)replyCursor.hide();
-        if(activeStream!=null&&motion.moved(android.os.SystemClock.uptimeMillis()))
-            reserveFrameNative(80);
+        if(motion.moved(android.os.SystemClock.uptimeMillis()))reserveFrameNative(80);
     }
     private long scrollEpoch;
     private android.view.ViewTreeObserver.OnPreDrawListener scrollFollow;
@@ -522,21 +522,25 @@ public final class MainActivity extends Activity {
     private void drainStream(long frameTime){
         if(activeStream==null || liveAnswer==null || cancelled.get())return;
         boolean follow=nearBottom();
-        // Keep unseen fragments in the existing buffer rather than remeasure
-        // the conversation when its reader is several messages above the reply.
-        if(!follow&&!liveAnswer.getLocalVisibleRect(visibleAnswer)){
+        // A tall answer can still intersect the viewport while the last
+        // line is completely off screen. Do not reflow it under the reader.
+        if(!follow&&(!liveAnswer.getLocalVisibleRect(visibleAnswer)
+                ||visibleAnswer.bottom<liveAnswer.getHeight()-liveAnswer.getLineHeight())){
             // The producer keeps buffering. Only a viewport change needs
-            // to wake the main thread while the answer is entirely hidden.
+            // to wake the main thread while the last line is hidden.
             if(replyCursor!=null)replyCursor.hide();
             parkedStream=true;
             return;
         }
-        String chunk=activeStream.nextFrame(frameTime,streamShown&&!fingerOnChat?revealInterval:0);
+        // Preserve consecutive vsyncs during normal delivery. Coalesce only
+        // when this frame already spent half a 60 Hz budget before delivery.
+        boolean compact=System.nanoTime()-frameTime>8_000_000L;
+        String chunk=activeStream.nextFrame(frameTime,streamShown&&!fingerOnChat?revealInterval:0,compact);
         if(activeStream.hasTail())signalStream();
         if(chunk==null)return;
         int lines=liveAnswer.getLineCount();
         liveAnswer.append(chunk);
-        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance(!activeStream.hasTail());
+        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance(frameTime,!activeStream.hasTail());
         if(!streamShown){
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
@@ -1016,10 +1020,15 @@ public final class MainActivity extends Activity {
             android.view.Gravity.CENTER_HORIZONTAL|android.view.Gravity.BOTTOM);
         jumpParams.bottomMargin=dp(6);
         readingPane.addView(newest,jumpParams);
-        Runnable updateJump=()->newest.setVisibility(nearBottom()?View.INVISIBLE:View.VISIBLE);
+        final int readingSlop=dp(6),followDistance=dp(96);
+        Runnable updateJump=()->{
+            int remaining=root.getHeight()-scroll.getHeight()-scroll.getScrollY();
+            int visibility=motion.follow(remaining,followDistance)?View.INVISIBLE:View.VISIBLE;
+            if(newest.getVisibility()!=visibility)newest.setVisibility(visibility);
+        };
         scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
             if(activeStream!=null&&y!=oldY&&(fingerOnChat||motion.delay(android.os.SystemClock.uptimeMillis())>0)){
-                motion.scroll(root.getHeight()-scroll.getHeight()-y,dp(6));
+                motion.scroll(root.getHeight()-scroll.getHeight()-y,readingSlop);
                 prioritizeScroll();
                 if(fingerOnChat&&!scrollLogged){
                     scrollLogged=true;
@@ -2628,7 +2637,7 @@ public final class MainActivity extends Activity {
         }
         if(buffer!=null){
             // Keep coarser single updates under battery / thermal pressure.
-            revealInterval=policy.chatSnapshotMs()<=96?policy.chatSnapshotMs():0;
+            revealInterval=policy.chatSnapshotMs()<=166?policy.chatSnapshotMs():0;
             motion.reset();scrollLogged=false;
             parkedStream=false;
             activeStream=buffer;

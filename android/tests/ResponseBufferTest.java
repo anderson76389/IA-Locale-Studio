@@ -88,14 +88,44 @@ public final class ResponseBufferTest {
         paced.onChunk("1234567".getBytes(StandardCharsets.UTF_8));
         equal("1",paced.nextFrame(0,120));
         equal("234567",paced.nextFrame(103_000_000L,120));
-        for(int interval:new int[]{96,64}){
-            int ticks=interval==96?6:4;
-            paced.onChunk("abcdefghijkl".getBytes(StandardCharsets.UTF_8));
+        for(int interval:new int[]{96,64,166}){
+            int ticks=interval==166?10:interval==96?6:4;
+            String burst="abcdefghijklmnopqrstuvwx0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            paced.onChunk(burst.getBytes(StandardCharsets.UTF_8));
             for(int i=0;i<ticks;i++){
-                equal("abcdefghijkl".substring(i*12/ticks,(i+1)*12/ticks),paced.nextFrame(i*16_666_667L,interval));
+                equal(burst.substring(i*60/ticks,(i+1)*60/ticks),paced.nextFrame(i*16_666_667L,interval));
                 equal(null,paced.nextFrame(i*16_666_667L+8_000_000L,interval));
             }
             equal(false,paced.hasTail());
+        }
+        // A constrained renderer does at most three text layouts per
+        // normal 96 ms burst and catches up on the first frame after a fling.
+        paced.onChunk("abcdefghijkl".getBytes(StandardCharsets.UTF_8));
+        equal("abcd",paced.nextFrame(0,96,true));
+        equal(null,paced.nextFrame(16_666_667L,96,false));
+        equal("efgh",paced.nextFrame(33_333_334L,96,false));
+        equal("ijkl",paced.nextFrame(130_000_000L,96,true));
+        paced.onChunk("🌸éxy".getBytes(StandardCharsets.UTF_8));
+        equal("🌸",paced.nextFrame(0,96,true));
+        equal("é",paced.nextFrame(33_333_334L,96,true));
+        paced.onChunk(" z".getBytes(StandardCharsets.UTF_8));
+        equal("xy z",paced.nextFrame(42_000_000L,96,true));
+        for(int hz:new int[]{60,90,120,144}){
+            for(int interval:new int[]{64,96,166}){
+                for(int size=1;size<=64;size++){
+                    String value="v".repeat(size);
+                    paced.onChunk(value.getBytes(StandardCharsets.UTF_8));
+                    StringBuilder seen=new StringBuilder();
+                    int layouts=0;
+                    for(long time=0;time<=180_000_000L;time+=1_000_000_000L/hz){
+                        String part=paced.nextFrame(time,interval,true);
+                        if(part!=null){seen.append(part);layouts++;}
+                        if(!paced.hasTail())break;
+                    }
+                    equal(value,seen.toString());
+                    equal(Math.min(size,interval==166?5:interval==64?2:3),layouts);
+                }
+            }
         }
         long m=1024L*1024L;
         equal(true,ResponseBuffer.shouldCache(100*m,1400*m,false,false));

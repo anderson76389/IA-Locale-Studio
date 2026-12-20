@@ -490,7 +490,13 @@ for category, question in [("Texte", "Reply with OK"), ("Code", "Print 42 in Pyt
 stream_log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
 assert "first response snapshot" in stream_log, "Native streaming callback missing"
 assert "response displayed progressively" in stream_log, "UI never consumed a response snapshot"
-assert re.search(r"adaptive policy; threads=[1-3] batch=2048 ubatch=(128|256) pool=(internal|external) poll=0 snapshot_ms=(96|250|350)",stream_log), "Adaptive default policy was not used by native generation"
+# Earlier entries include the WebUI and media jobs. Inspect the two
+# native replies just generated, with their own foreground cadence.
+policies=re.findall(r"adaptive policy; threads=([1-3]) batch=2048 ubatch=(128|256) pool=(internal|external) poll=0 snapshot_ms=(\d+)",stream_log)
+assert len(policies)>=2, "Native adaptive policy not observed for both workshops"
+for threads,ubatch,pool,cadence in policies[-2:]:
+    if cadence not in ("250","350"):
+        assert (ubatch,pool,cadence)==(("128","internal","166") if threads=="1" else ("256","external","96")),policies[-2:]
 assert "prefill finished;" in stream_log, "Native batched prefill not observed"
 print("PASS : snapshots natifs affichés par l'interface")
 for line in stream_log.splitlines():
@@ -672,19 +678,19 @@ def measure_chat(prefix=""):
 def compare_release():
     # The disposable CI emulator is the only supported target for APK swaps.
     # Reuse the production upgrade fixture when available. The first paired
-    # PR run uses the published 1.1.1 APK, pinned to its release digest.
+    # PR run uses the published 1.1.2 APK, pinned to its release digest.
     if os.environ.get("GITHUB_ACTIONS")!="true":return
     if not any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
         raise RuntimeError("Comparison requires the CI emulator")
     runner=Path(os.environ["RUNNER_TEMP"])
     previous=runner/"previous-claude"/"IA-Locale-Studio.apk"
     if not previous.exists():
-        if Path("VERSION").read_text().strip()!="1.1.2":return
-        previous=runner/"compare-1.1.1.apk"
+        if Path("VERSION").read_text().strip()!="1.1.3":return
+        previous=runner/"compare-1.1.2.apk"
         subprocess.run(["curl","-fsSL","--retry","2","--max-time","120",
-            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.1/IA-Locale-Studio.apk",
+            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.2/IA-Locale-Studio.apk",
             "-o",str(previous)],check=True)
-        if hashlib.sha256(previous.read_bytes()).hexdigest()!="43c7614a504c7980b8b36d1c6164536f059d1f05bfc15038b1396975f8f23cf4":
+        if hashlib.sha256(previous.read_bytes()).hexdigest()!="a2c75b86598d0fa92167eb9c7ecc44c614ee6def5fdee356e058f7c8cffb9e5d":
             raise RuntimeError("Unexpected baseline APK")
     # Transfer only the verified public GGUF. No copy of app preferences,
     # databases, credentials or user documents is needed.

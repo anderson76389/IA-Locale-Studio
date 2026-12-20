@@ -28,6 +28,7 @@ extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_reserveFr
 }
 struct FrameBudget {
   int64_t resume_until=0;
+  bool streaming=false;
   void yield_for_ui(){
     if(!frame_until.load(std::memory_order_relaxed))return;
     auto now=monotonic_ms();
@@ -35,7 +36,10 @@ struct FrameBudget {
     // Sleep until the end of the gesture reservation or cancellation, not
     // every 3 ms. Merge overlapping input hints but always leave time for
     // inference to progress during sustained scrolling.
-    const auto limit=now+160;
+    // Coalesce longer compute tiles only while processing the prompt.
+    // Once output starts, preserve the short decode windows so that a
+    // continuous swipe cannot stall token delivery.
+    const auto limit=now+(streaming?240:320);
     std::unique_lock<std::mutex> lock(pause_mutex);
     while(now<limit&&!stopped.load()){
       auto deadline=std::min(limit,frame_until.exchange(0,std::memory_order_relaxed));
@@ -44,7 +48,7 @@ struct FrameBudget {
                              []{return stopped.load();});
       now=monotonic_ms();
     }
-    resume_until=now+4;
+    resume_until=now+(streaming?6:8);
   }
 };
 static std::once_flag initialized;
@@ -120,7 +124,11 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     // decode per chunk (which would also compute unnecessary interim logits).
     cp.n_batch=2048;
     cp.n_threads=std::clamp((int)threads,1,4);cp.n_threads_batch=cp.n_threads;
-    cp.n_ubatch=cp.n_threads==1?256:(uint32_t)std::clamp((int)batch_size,128,256);
+    // On a single thread the abort callback can yield only between graph
+    // nodes. Smaller prompt tiles shorten one uninterrupted unit of work
+    // without changing the context, token budget or logical batch.
+    cp.n_ubatch=(uint32_t)std::clamp((int)batch_size,128,256);
+    if(cp.n_threads==1)cp.n_ubatch=(listener && snapshot_ms<=166) ? 128u : 256u;
     // Single-thread inference has no secondary threads to preserve. Keep
     // the engine's original internal pool path on constrained devices.
     auto params=ggml_threadpool_params_default(cp.n_threads);
@@ -199,6 +207,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
           __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","first response snapshot; latency_ms=%lld",(long long)ms);
         }
         ++snapshots;sent=true;sent_bytes=out.size();last=now;
+        budget.streaming=true;
       }
       if(i+1<limit)budget.yield_for_ui();
       if(i+1<limit && !stopped && llama_decode(ctx.get(),llama_batch_get_one(&token,1))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec de la generation");
