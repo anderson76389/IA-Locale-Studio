@@ -496,7 +496,7 @@ policies=re.findall(r"adaptive policy; threads=([1-3]) batch=2048 ubatch=(128|25
 assert len(policies)>=2, "Native adaptive policy not observed for both workshops"
 for threads,ubatch,pool,cadence in policies[-2:]:
     if cadence not in ("250","350"):
-        assert (ubatch,pool,cadence)==(("128","internal","64") if threads=="1" else ("256","external","96")),policies[-2:]
+        assert (ubatch,pool,cadence)==(("128","internal","166") if threads=="1" else ("256","external","96")),policies[-2:]
 assert "prefill finished;" in stream_log, "Native batched prefill not observed"
 print("PASS : snapshots natifs affichés par l'interface")
 for line in stream_log.splitlines():

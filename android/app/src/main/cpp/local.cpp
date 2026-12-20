@@ -39,7 +39,7 @@ struct FrameBudget {
     // Coalesce longer compute tiles only while processing the prompt.
     // Once output starts, preserve the short decode windows so that a
     // continuous swipe cannot stall token delivery.
-    const auto limit=now+(streaming?160:320);
+    const auto limit=now+(streaming?240:320);
     std::unique_lock<std::mutex> lock(pause_mutex);
     while(now<limit&&!stopped.load()){
       auto deadline=std::min(limit,frame_until.exchange(0,std::memory_order_relaxed));
@@ -48,7 +48,7 @@ struct FrameBudget {
                              []{return stopped.load();});
       now=monotonic_ms();
     }
-    resume_until=now+(streaming?4:8);
+    resume_until=now+(streaming?6:8);
   }
 };
 static std::once_flag initialized;
@@ -128,7 +128,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     // nodes. Smaller prompt tiles shorten one uninterrupted unit of work
     // without changing the context, token budget or logical batch.
     cp.n_ubatch=(uint32_t)std::clamp((int)batch_size,128,256);
-    if(cp.n_threads==1)cp.n_ubatch=(listener && snapshot_ms<=96) ? 128u : 256u;
+    if(cp.n_threads==1)cp.n_ubatch=(listener && snapshot_ms<=166) ? 128u : 256u;
     // Single-thread inference has no secondary threads to preserve. Keep
     // the engine's original internal pool path on constrained devices.
     auto params=ggml_threadpool_params_default(cp.n_threads);

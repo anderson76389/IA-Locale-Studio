@@ -13,7 +13,7 @@ public final class InferencePolicyTest {
         require(auto.chatSnapshotMs()==96&&fast.chatSnapshotMs()==64,"native chat");
         for(int cores=1;cores<=2;cores++){
             InferencePolicy limited=InferencePolicy.choose("auto",cores,false,0);
-            require(limited.threads==1&&limited.chatSnapshotMs()==64&&limited.snapshotMs==180,"single worker chat");
+            require(limited.threads==1&&limited.chatSnapshotMs()==166&&limited.snapshotMs==180,"single worker chat");
             require(InferencePolicy.choose("auto",cores,true,0).chatSnapshotMs()==250,"single worker saver");
             require(InferencePolicy.choose("auto",cores,false,3).chatSnapshotMs()==350,"single worker hot");
         }

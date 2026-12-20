@@ -540,7 +540,7 @@ public final class MainActivity extends Activity {
         if(chunk==null)return;
         int lines=liveAnswer.getLineCount();
         liveAnswer.append(chunk);
-        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance(!activeStream.hasTail());
+        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance(frameTime,!activeStream.hasTail());
         if(!streamShown){
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
@@ -2637,7 +2637,7 @@ public final class MainActivity extends Activity {
         }
         if(buffer!=null){
             // Keep coarser single updates under battery / thermal pressure.
-            revealInterval=policy.chatSnapshotMs()<=96?policy.chatSnapshotMs():0;
+            revealInterval=policy.chatSnapshotMs()<=166?policy.chatSnapshotMs():0;
             motion.reset();scrollLogged=false;
             parkedStream=false;
             activeStream=buffer;
