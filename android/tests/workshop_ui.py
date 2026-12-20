@@ -490,7 +490,7 @@ for category, question in [("Texte", "Reply with OK"), ("Code", "Print 42 in Pyt
 stream_log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
 assert "first response snapshot" in stream_log, "Native streaming callback missing"
 assert "response displayed progressively" in stream_log, "UI never consumed a response snapshot"
-assert re.search(r"adaptive policy; threads=[1-3] batch=2048 ubatch=(128|256) pool=(internal|external) poll=0 snapshot_ms=(180|250|350)",stream_log), "Adaptive default policy was not used by native generation"
+assert re.search(r"adaptive policy; threads=[1-3] batch=2048 ubatch=(128|256) pool=(internal|external) poll=0 snapshot_ms=(96|250|350)",stream_log), "Adaptive default policy was not used by native generation"
 assert "prefill finished;" in stream_log, "Native batched prefill not observed"
 print("PASS : snapshots natifs affichés par l'interface")
 for line in stream_log.splitlines():
@@ -635,6 +635,21 @@ def measure_chat(prefix=""):
     record_phase(prefix+"07-reponse-sans-geste")
     assert measurements[prefix+"07-reponse-sans-geste"]["frames"]>=3, "Live text did not resume"
     capture(prefix+"18-redaction")
+    # Keep the original text-only test above. Separately measure the default
+    # animator scale on the CI emulator for both APKs, restoring it afterwards.
+    if os.environ.get("GITHUB_ACTIONS")=="true" and any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
+        scale=adb("shell","settings","get","global","animator_duration_scale").strip()
+        try:
+            adb("shell","settings","put","global","animator_duration_scale","1")
+            time.sleep(.5)
+            reset_frames()
+            time.sleep(4)
+            record_phase(prefix+"08-reponse-animations")
+            assert measurements[prefix+"08-reponse-animations"]["frames"]>=3
+            assert "generation finished;" not in adb("logcat","-d","-s","ClaudeNative:D"),"Short generation"
+        finally:
+            if scale=="null":adb("shell","settings","delete","global","animator_duration_scale")
+            else:adb("shell","settings","put","global","animator_duration_scale",scale)
     # Check that scrolling up again sticks even after the final text replaces the preview.
     adb("shell","input","swipe","540","460","540","1650","800")
     deadline=time.monotonic()+300

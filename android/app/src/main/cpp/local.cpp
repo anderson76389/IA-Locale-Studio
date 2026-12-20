@@ -171,7 +171,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     }
     bool sent=false;
     size_t sent_bytes=0;
-    int generated_tokens=0;
+    int generated_tokens=0, snapshots=0;
+    const auto cadence=std::chrono::milliseconds(std::clamp((int)snapshot_ms,64,350));
     auto last=std::chrono::steady_clock::now();
     int limit=std::min({(int)max_tokens,1024,2048-(int)tokens.size()});
     for(int i=0;i<limit && !stopped;i++){
@@ -184,7 +185,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       // Send the first snapshot immediately. Coalesce subsequent changes
       // according to the policy to reduce allocations and UI layout passes.
       auto now=std::chrono::steady_clock::now();
-      if(on_chunk && out.size()>sent_bytes && (!sent || now-last>=std::chrono::milliseconds(std::clamp((int)snapshot_ms,120,350)))){
+      if(on_chunk && out.size()>sent_bytes && (!sent || now-last>=cadence)){
         // Do not copy the growing prefix over JNI for each update.
         const auto count=static_cast<jsize>(out.size()-sent_bytes);
         jbyteArray snapshot=env->NewByteArray(count);
@@ -197,7 +198,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
           auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(now-request_start).count();
           __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","first response snapshot; latency_ms=%lld",(long long)ms);
         }
-        sent=true;sent_bytes=out.size();last=now;
+        ++snapshots;sent=true;sent_bytes=out.size();last=now;
       }
       if(i+1<limit)budget.yield_for_ui();
       if(i+1<limit && !stopped && llama_decode(ctx.get(),llama_batch_get_one(&token,1))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec de la generation");
@@ -219,7 +220,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","model cached");
     }
     auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-request_start).count();
-    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","generation finished; tokens=%d elapsed_ms=%lld threads=%d",generated_tokens,(long long)elapsed,(int)threads);
+    __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","generation finished; tokens=%d elapsed_ms=%lld threads=%d snapshots=%d",generated_tokens,(long long)elapsed,(int)threads,snapshots);
     return result;
   } catch(const std::exception &e){if(!env->ExceptionCheck())fail(env,e.what());return nullptr;}
 }

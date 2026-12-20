@@ -88,6 +88,15 @@ public final class ResponseBufferTest {
         paced.onChunk("1234567".getBytes(StandardCharsets.UTF_8));
         equal("1",paced.nextFrame(0,120));
         equal("234567",paced.nextFrame(103_000_000L,120));
+        for(int interval:new int[]{96,64}){
+            int ticks=interval==96?6:4;
+            paced.onChunk("abcdefghijkl".getBytes(StandardCharsets.UTF_8));
+            for(int i=0;i<ticks;i++){
+                equal("abcdefghijkl".substring(i*12/ticks,(i+1)*12/ticks),paced.nextFrame(i*16_666_667L,interval));
+                equal(null,paced.nextFrame(i*16_666_667L+8_000_000L,interval));
+            }
+            equal(false,paced.hasTail());
+        }
         long m=1024L*1024L;
         equal(true,ResponseBuffer.shouldCache(100*m,1400*m,false,false));
         equal(false,ResponseBuffer.shouldCache(100*m,1200*m,false,false));

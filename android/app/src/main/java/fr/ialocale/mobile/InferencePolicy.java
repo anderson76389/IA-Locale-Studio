@@ -33,6 +33,13 @@ final class InferencePolicy {
             return new InferencePolicy(Math.min(4,spare),256,0,120,30000);
         return new InferencePolicy(Math.min(3,spare),256,0,180,15000);
     }
+    // Only the foreground chat has a display-synchronised consumer. Keep
+    // the WebUI cadence and all thermal / power restrictions unchanged.
+    int chatSnapshotMs(){
+        if(snapshotMs==180)return 96;
+        if(snapshotMs==120)return 64;
+        return snapshotMs;
+    }
     boolean allowCache(long fileBytes,long availableBytes,boolean lowRam,boolean lowMemory,boolean foreground,boolean media){
         // Avoid keeping weights resident while a video/audio/image is encoded
         // or while Android needs the memory for another app.

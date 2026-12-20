@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
         signalStream();
     }
     private void prioritizeScroll(){
+        if(replyCursor!=null)replyCursor.hide();
         if(activeStream!=null&&motion.moved(android.os.SystemClock.uptimeMillis()))
             reserveFrameNative(80);
     }
@@ -48,6 +49,7 @@ public final class MainActivity extends Activity {
     private android.view.ViewTreeObserver.OnPreDrawListener scrollFollow;
     private ResponseBuffer activeStream;
     private TextView liveAnswer;
+    private ReplyCursor replyCursor;
     private String submittedDraft="";
     private boolean streamShown;
     private final android.graphics.Rect visibleAnswer=new android.graphics.Rect();
@@ -525,6 +527,7 @@ public final class MainActivity extends Activity {
         if(!follow&&!liveAnswer.getLocalVisibleRect(visibleAnswer)){
             // The producer keeps buffering. Only a viewport change needs
             // to wake the main thread while the answer is entirely hidden.
+            if(replyCursor!=null)replyCursor.hide();
             parkedStream=true;
             return;
         }
@@ -533,6 +536,7 @@ public final class MainActivity extends Activity {
         if(chunk==null)return;
         int lines=liveAnswer.getLineCount();
         liveAnswer.append(chunk);
+        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance(!activeStream.hasTail());
         if(!streamShown){
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
@@ -544,6 +548,7 @@ public final class MainActivity extends Activity {
         streamAccepting=false;
         frames.removeFrameCallback(streamTick);
         streamScheduled.set(false);
+        if(replyCursor!=null){replyCursor.close();replyCursor=null;}
         if(liveAnswer!=null)liveAnswer.setTextIsSelectable(true);
         activeStream=null;
         parkedStream=false;motion.reset();
@@ -2459,6 +2464,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop(){
         foreground=false;unregisterUpdateNetwork();
+        if(replyCursor!=null)replyCursor.hide();
         fingerOnChat=false;motion.reset();
         frames.removeFrameCallback(streamTick);streamScheduled.set(false);
         clearFollow();
@@ -2622,13 +2628,14 @@ public final class MainActivity extends Activity {
         }
         if(buffer!=null){
             // Keep coarser single updates under battery / thermal pressure.
-            revealInterval=policy.snapshotMs<=180?policy.snapshotMs:0;
+            revealInterval=policy.chatSnapshotMs()<=96?policy.chatSnapshotMs():0;
             motion.reset();scrollLogged=false;
             parkedStream=false;
             activeStream=buffer;
             liveAnswer=pendingAnswer;
             liveAnswer.setTextIsSelectable(false);
             liveAnswer.setText("",TextView.BufferType.EDITABLE);
+            if(!test&&revealInterval>0)replyCursor=new ReplyCursor(liveAnswer,dp(8));
             streamShown=false;
             streamAccepting=true;
             followBottom(true);
@@ -2638,7 +2645,7 @@ public final class MainActivity extends Activity {
                 String context=creating||test?"":personal.context();
                 String recent=previousThread==null||test?"":conversations.recent(previousThread,context.isEmpty()?2200:1200);
                 String request=creating?MediaWorkshop.instructions(kind)+q:recent+context+(coding?"Réponds avec du code et des explications utiles :\n"+q:q);
-                byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,policy.threads,policy.batch,policy.poll,policy.snapshotMs,creating?MediaWorkshop.grammar(kind):null,cacheKey,retain,buffer);
+                byte[] result=generateNative(selected.getAbsolutePath(),request.getBytes(StandardCharsets.UTF_8),creating?1024:384,policy.threads,policy.batch,policy.poll,buffer!=null?policy.chatSnapshotMs():policy.snapshotMs,creating?MediaWorkshop.grammar(kind):null,cacheKey,retain,buffer);
                 if(cancelled.get())throw new IOException("Génération annulée");
                 if(result==null)throw new IOException("Réponse locale indisponible");
                 String answer=new String(result,StandardCharsets.UTF_8);
