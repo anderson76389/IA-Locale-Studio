@@ -1,5 +1,6 @@
 """Exercise the published APK's native workshop navigation on a clean emulator."""
 import re
+import csv
 import json
 from pathlib import Path
 import subprocess
@@ -60,6 +61,22 @@ def record_phase(name):
         result[key]=int(metric.group(1)) if metric else None
     if result["frames"] is not None and result["janky_frames"] is not None:
         assert 0<=result["janky_frames"]<=result["frames"], result
+    # gfxinfo rounds its histogram to integer milliseconds. Supplement it with
+    # raw frame deadlines, without changing Android's reported jank counters.
+    blocks=gfx.split("---PROFILEDATA---")
+    late=[]
+    for block in blocks[1::2]:
+        for row in csv.DictReader(block.strip().splitlines()):
+            if row.get("Flags")!="0" or not row.get("FrameDeadline"):continue
+            due=int(row["FrameDeadline"])
+            start=int(row["IntendedVsync"])
+            done=int(row["FrameCompleted"])
+            if due>start and start<=done<2**63-1:
+                late.append(max(0,done-due)/1e6)
+    if late:
+        result["raw_sample"]=len(late)
+        result["overrun_p95_ms"]=round(sorted(late)[(95*len(late)-1)//100],3)
+        result["overrun_gt_16_67ms"]=sum(v>1000/60 for v in late)
     measurements[name]=result
     (METRICS/"summary.json").write_text(json.dumps({
         "environment":"Android x86_64 emulator; UI automation adds overhead; no physical FPS certification",
@@ -601,6 +618,7 @@ reset_frames()
 time.sleep(4)
 record_phase("07-reponse-sans-geste")
 assert measurements["07-reponse-sans-geste"]["frames"]>=3, "Live text did not resume"
+capture("18-redaction")
 # Check that scrolling up again sticks even after the final text replaces the preview.
 adb("shell","input","swipe","540","460","540","1650","800")
 deadline=time.monotonic()+300

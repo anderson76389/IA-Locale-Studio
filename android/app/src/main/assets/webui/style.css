@@ -105,3 +105,26 @@ nav button:hover{background:var(--surface)}
 #form{border-radius:29px;padding:9px 12px 12px}
 #starters button{padding:9px 14px}
 .toolbar{gap:0}
+
+/* The phone serves this layout on both desktop browsers and small screens. */
+header{border:0;gap:10px}
+header img{width:30px;height:30px}
+header strong{letter-spacing:-.04em}
+nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:min(100%,570px);margin-inline:auto}
+nav button{display:flex;align-items:center;justify-content:center;gap:7px;border-radius:22px;min-height:42px;padding:8px 4px;font-weight:500;min-width:0}
+nav button svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#form{border:1px solid color-mix(in srgb,var(--text) 12%,transparent);box-shadow:0 3px 14px #0001}
+#form:focus-within{border-color:color-mix(in srgb,var(--text) 32%,transparent)}
+#conversation{overscroll-behavior:contain;overflow-anchor:none;padding-inline:8px}
+#conversation .question{max-width:86%;border-radius:22px;line-height:1.55;padding:11px 17px}
+#conversation :is(pre,#partial){line-height:1.7;overflow-wrap:anywhere}
+#conversation .toolbar{margin:4px 0 18px}
+#starters button{font-weight:450;font-size:14px}
+#response-limit select{border-radius:14px;background:color-mix(in srgb,var(--text) 6%,transparent)}
+#preferences .options{background:var(--surface);border:1px solid var(--panel);box-shadow:0 10px 40px #0002}
+@media(max-width:570px){
+ nav button{flex-direction:column;gap:4px;font-size:12px;border-radius:18px}
+ #welcome{margin-top:clamp(12px,7dvh,52px)}
+ #form{padding:7px 8px 8px}
+ #starters button{font-size:13px;padding:8px 12px}
+}

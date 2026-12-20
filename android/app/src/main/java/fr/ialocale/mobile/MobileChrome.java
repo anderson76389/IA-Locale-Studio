@@ -33,7 +33,7 @@ final class MobileChrome {
         MUTED=light?0xff606060:0xffb4b4b4;
         PRIMARY=light?0xff60468e:0xffc7b9f4;
         ON_PRIMARY=light?0xffffffff:0xff2c2342;
-        SELECTED=light?0xffe0d6f4:oled?0xff272035:0xff39334b;
+        SELECTED=light?0xffeeeeee:oled?0xff202020:0xff343434;
     }
     static int rippleColor(){return light?0x2060468e:0x24ffffff;}
     static int separatorColor(){return light?0x19000000:0x20ffffff;}
@@ -95,13 +95,13 @@ final class MobileChrome {
         LinearLayout row=new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(c,12),dp(c,12),dp(c,10),dp(c,12));
-        row.setMinimumHeight(dp(c,60));
+        row.setMinimumHeight(dp(c,56));
         row.setBackground(action==null?round(c,18,Color.TRANSPARENT):ripple(c,Color.TRANSPARENT,18));
         row.setFocusable(true);row.setClickable(action!=null);
         row.setContentDescription(title);
         if(android.os.Build.VERSION.SDK_INT>=30&&!description.isEmpty())row.setStateDescription(description);
         if(action!=null)row.setOnClickListener(v->action.run());
-        LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(dp(c,40),dp(c,40));
+        LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(dp(c,34),dp(c,34));
         badge.setMarginEnd(dp(c,12));
         row.addView(settingIcon(c,glyph),badge);
         LinearLayout labels=new LinearLayout(c);labels.setOrientation(LinearLayout.VERTICAL);
@@ -136,20 +136,42 @@ final class MobileChrome {
         view.setTag("settings-icon:"+glyph);
         return view;
     }
+    static void leading(TextView target,String glyph,int color,int size){
+        Symbol symbol=new Symbol(glyph,color);
+        int side=dp(target.getContext(),size);
+        symbol.setBounds(0,0,side,side);
+        target.setCompoundDrawablesRelative(symbol,null,null,null);
+        target.setCompoundDrawablePadding(dp(target.getContext(),9));
+    }
     private static final class Icon extends Button {
-        private final String glyph;
-        private final int ink;
-        private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        Icon(Context c,String glyph,int ink){super(c);this.glyph=glyph;this.ink=ink;setText("");}
+        private final Symbol symbol;
+        Icon(Context c,String glyph,int ink){super(c);symbol=new Symbol(glyph,ink);setText("");}
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
-            float side=dp(getContext(),24), scale=side/24f;
+            int side=dp(getContext(),24),x=(getWidth()-side)/2,y=(getHeight()-side)/2;
+            symbol.setBounds(x,y,x+side,y+side);
+            symbol.setAlpha(isEnabled()||"send".equals(symbol.glyph)?255:90);
+            symbol.draw(canvas);
+        }
+    }
+    private static final class Symbol extends Drawable {
+        private final String glyph;
+        private final int ink;
+        private int opacity=255;
+        private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        Symbol(String glyph,int ink){this.glyph=glyph;this.ink=ink;}
+        @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+        @Override public void setAlpha(int alpha){opacity=alpha;}
+        @Override public void setColorFilter(android.graphics.ColorFilter f){p.setColorFilter(f);}
+        @Override public void draw(Canvas canvas){
             int save=canvas.save();
-            canvas.translate((getWidth()-side)/2f,(getHeight()-side)/2f);
-            canvas.scale(scale,scale);
-            p.setColor(ink);p.setAlpha(isEnabled()||"send".equals(glyph)?255:90);p.setStrokeWidth(1.9f);
+            canvas.translate(getBounds().left,getBounds().top);
+            canvas.scale(getBounds().width()/24f,getBounds().height()/24f);
+            p.setColor(ink);p.setAlpha(opacity);p.setStrokeWidth(1.8f);
             p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setStyle(Paint.Style.STROKE);
             switch(glyph){
+                case "code-brackets":
+                    poly(canvas,7,6,2,12,7,18);poly(canvas,17,6,22,12,17,18);line(canvas,14,4,10,20);break;
                 case "menu":
                     line(canvas,3,8,21,8);line(canvas,3,16,15,16);break;
                 case "compose":

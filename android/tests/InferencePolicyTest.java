@@ -28,9 +28,6 @@ public final class InferencePolicyTest {
         require(!auto.allowCache(100*m,1400*m,false,false,true,true),"media encoding");
         require(!eco.allowCache(100*m,1400*m,false,false,true,false),"economy cache");
         require(!auto.allowCache(100*m,1200*m,false,false,true,false),"low available RAM");
-        require(InferencePolicy.deliveryDelay(1000,-1,180)==0,"first frame");
-        require(InferencePolicy.deliveryDelay(1050,1000,180)==130,"coalescing");
-        require(InferencePolicy.deliveryDelay(1300,1000,180)==0,"no excess latency");
         InferencePolicy.Motion motion=new InferencePolicy.Motion();
         require(motion.delay(1000)==0&&motion.moved(1000),"first touch");
         require(!motion.moved(1016)&&motion.delay(1016)==96,"merge rapid moves");

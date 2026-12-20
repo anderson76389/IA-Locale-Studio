@@ -55,6 +55,20 @@ function icon(button,label){
  button.title=label;button.setAttribute('aria-label',label);button.replaceChildren(svg);
 }
 for(const button of [$('fresh'),$('stop'),$('preferences').querySelector('summary')])icon(button,button.textContent);
+// Keep the labels accessible even on narrow screens with compact controls.
+const workshopPaths={
+ Texte:'M4 4h16v13H9l-5 4z M8 9h8 M8 13h5',
+ Code:'M7 6l-5 6 5 6 M17 6l5 6-5 6 M14 4l-4 16',
+ Image:'M3 4h18v16H3z M3 18l6-6 4 4 4-5 4 4 M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+ Vidéo:'M3 5h13v14H3z M16 10l5-3v10l-5-3',
+ Musique:'M9 18V5l11-2v12 M9 18a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0 M20 15a3 2.5 0 1 1-6 0 3 2.5 0 1 1 6 0'
+};
+for(const button of document.querySelectorAll('nav button[data-kind]')){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ const path=document.createElementNS(svg.namespaceURI,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+ path.setAttribute('d',workshopPaths[button.dataset.kind]);svg.append(path);button.prepend(svg);
+}
 function action(text,fn){
  const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;
  if(Object.hasOwn(paths,text))icon(b,text);
