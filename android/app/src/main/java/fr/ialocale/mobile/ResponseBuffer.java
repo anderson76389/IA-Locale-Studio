@@ -105,15 +105,6 @@ final class ResponseBuffer {
         return part;
     }
 
-    // Earliest useful tick, allowing half of a 60 Hz frame for vsync.
-    // Skip empty ticks on fast displays and after multi-unit graphemes.
-    long delayMs(long nowNs){
-        if(!hasTail())return 0;
-        int count=Math.min(slots,batch.length());
-        int next=offset*count/batch.length();
-        return Math.max(0,(started+next*stepNs-FRAME_NS/2-nowNs)/1_000_000L);
-    }
-
     static int workerThreads(int processors,boolean powerSave,int thermalStatus){
         return InferencePolicy.choose(InferencePolicy.AUTO,processors,powerSave,thermalStatus).threads;
     }

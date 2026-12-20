@@ -101,11 +101,9 @@ public final class ResponseBufferTest {
         // normal 96 ms burst and catches up on the first frame after a fling.
         paced.onChunk("abcdefghijkl".getBytes(StandardCharsets.UTF_8));
         equal("abcd",paced.nextFrame(0,96,true));
-        equal(25L,paced.delayMs(0));
         equal(null,paced.nextFrame(16_666_667L,96,false));
         equal("efgh",paced.nextFrame(33_333_334L,96,false));
         equal("ijkl",paced.nextFrame(130_000_000L,96,true));
-        equal(0L,paced.delayMs(130_000_000L));
         paced.onChunk("🌸éxy".getBytes(StandardCharsets.UTF_8));
         equal("🌸",paced.nextFrame(0,96,true));
         equal("é",paced.nextFrame(33_333_334L,96,true));
@@ -122,7 +120,6 @@ public final class ResponseBufferTest {
                         String part=paced.nextFrame(time,interval,true);
                         if(part!=null){seen.append(part);layouts++;}
                         if(!paced.hasTail())break;
-                        equal(true,paced.delayMs(time)<=33); // Never wait longer than a text slot.
                     }
                     equal(value,seen.toString());
                     equal(Math.min(size,interval==64?2:3),layouts);

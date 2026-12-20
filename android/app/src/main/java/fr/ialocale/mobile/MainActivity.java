@@ -30,7 +30,6 @@ public final class MainActivity extends Activity {
     private volatile boolean foreground;
     private volatile boolean streamAccepting;
     private int revealInterval;
-    private boolean limitedCpu;
     private long previewRevision;
     private ScrollView chatScroll;
     private boolean fingerOnChat,scrollLogged;
@@ -533,14 +532,15 @@ public final class MainActivity extends Activity {
             parkedStream=true;
             return;
         }
-        boolean compact=limitedCpu||liveAnswer.length()>=512||System.nanoTime()-frameTime>8_000_000L;
+        // Preserve consecutive vsyncs during normal delivery. Coalesce only
+        // when this frame already spent half a 60 Hz budget before delivery.
+        boolean compact=System.nanoTime()-frameTime>8_000_000L;
         String chunk=activeStream.nextFrame(frameTime,streamShown&&!fingerOnChat?revealInterval:0,compact);
-        if(activeStream.hasTail()&&streamScheduled.compareAndSet(false,true))
-            frames.postFrameCallbackDelayed(streamTick,activeStream.delayMs(System.nanoTime()));
+        if(activeStream.hasTail())signalStream();
         if(chunk==null)return;
         int lines=liveAnswer.getLineCount();
         liveAnswer.append(chunk);
-        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance();
+        if(replyCursor!=null&&!fingerOnChat)replyCursor.advance(!activeStream.hasTail());
         if(!streamShown){
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
@@ -2632,7 +2632,6 @@ public final class MainActivity extends Activity {
         }
         if(buffer!=null){
             // Keep coarser single updates under battery / thermal pressure.
-            limitedCpu=policy.threads==1;
             revealInterval=policy.chatSnapshotMs()<=96?policy.chatSnapshotMs():0;
             motion.reset();scrollLogged=false;
             parkedStream=false;

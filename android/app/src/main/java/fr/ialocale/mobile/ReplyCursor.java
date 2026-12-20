@@ -1,5 +1,6 @@
 package fr.ialocale.mobile;
 
+import android.animation.ValueAnimator;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Layout;
 import android.view.View;
@@ -14,10 +15,7 @@ final class ReplyCursor implements ViewTreeObserver.OnPreDrawListener {
     private final ViewGroup turn;
     private final View dot;
     private final int size;
-    private boolean dirty,visible;
-    // Keep one steady dot while tokens arrive. Expire it after a quiet
-    // period without animating alpha on every frame between snapshots.
-    private final Runnable expire=this::hide;
+    private boolean dirty,fade,visible,fading;
 
     ReplyCursor(TextView answer,int size){
         this.answer=answer;
@@ -35,8 +33,9 @@ final class ReplyCursor implements ViewTreeObserver.OnPreDrawListener {
         answer.getViewTreeObserver().addOnPreDrawListener(this);
     }
 
-    void advance(){
+    void advance(boolean endOfBurst){
         dirty=true;
+        fade=endOfBurst;
     }
 
     @Override public boolean onPreDraw(){
@@ -50,14 +49,14 @@ final class ReplyCursor implements ViewTreeObserver.OnPreDrawListener {
                 ?layout.getLineRight(line)+size*.5f:layout.getLineLeft(line)-size*1.5f);
         float y=answer.getTotalPaddingTop()+(layout.getLineTop(line)+layout.getLineBottom(line)-size)*.5f;
         if(x<0||x+size>answer.getWidth()){hide();return true;}
+        if(fading)dot.animate().cancel();
         dot.setTranslationX(answer.getLeft()+x);
         dot.setTranslationY(answer.getTop()+y);
-        if(!visible){
-            dot.setAlpha(.85f);
-            visible=true;
-        }
-        answer.removeCallbacks(expire);
-        answer.postDelayed(expire,320);
+        visible=true;
+        dot.setAlpha(.85f);
+        fading=fade&&ValueAnimator.areAnimatorsEnabled();
+        if(fading)
+            dot.animate().alpha(0f).setDuration(100).start();
         return true;
     }
 
@@ -65,7 +64,8 @@ final class ReplyCursor implements ViewTreeObserver.OnPreDrawListener {
         dirty=false;
         if(!visible)return;
         visible=false;
-        answer.removeCallbacks(expire);
+        if(fading)dot.animate().cancel();
+        fading=false;
         dot.setAlpha(0f);
     }
 
