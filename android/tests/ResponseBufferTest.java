@@ -127,6 +127,20 @@ public final class ResponseBufferTest {
                 }
             }
         }
+        // A gesture interrupts an ASCII batch. Rejoin it with newly
+        // decoded Unicode in a single traversal and resume ordinary pacing.
+        paced.onChunk("hello".getBytes(StandardCharsets.UTF_8));
+        equal("h",paced.nextFrame(0,166));
+        paced.onChunk(" 🌸é".getBytes(StandardCharsets.UTF_8));
+        equal("ello 🌸é",paced.nextFrame(500_000_000L,0));
+        equal(false,paced.hasTail());
+        paced.onChunk("a\r\nb".getBytes(StandardCharsets.UTF_8));
+        equal("a",paced.nextFrame(600_000_000L,166));
+        equal("\r\n",paced.nextFrame(616_666_667L,166));
+        equal("b",paced.nextFrame(680_000_000L,166));
+        paced.onChunk("ok".getBytes(StandardCharsets.UTF_8));
+        equal("o",paced.nextFrame(700_000_000L,96));
+        equal("k",paced.nextFrame(716_666_667L,96));
         long m=1024L*1024L;
         equal(true,ResponseBuffer.shouldCache(100*m,1400*m,false,false));
         equal(false,ResponseBuffer.shouldCache(100*m,1200*m,false,false));

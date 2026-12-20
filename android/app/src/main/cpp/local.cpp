@@ -12,6 +12,7 @@
 #include <utility>
 #include <android/log.h>
 #include "llama.h"
+#include "greedy.h"
 #include "ggml-cpu.h"
 static std::atomic<bool> stopped{false};
 // Only the inference worker sleeps. The UI publishes a short-lived hint,
@@ -113,10 +114,12 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       if(n>0 && n<1000000){std::vector<char> b(n+1); int actual=llama_chat_apply_template(tmpl,&msg,1,true,b.data(),b.size()); if(actual>0 && actual<=n) prompt.assign(b.data(),actual);}
     }
     const auto *vocab=llama_model_get_vocab(model.get());
-    int n=llama_tokenize(vocab,prompt.data(),prompt.size(),nullptr,0,true,true);
-    if(n>=0 || n< -1800) throw std::runtime_error("Prompt vide ou trop long (contexte 2048)");
-    std::vector<llama_token> tokens(-n);
-    if(llama_tokenize(vocab,prompt.data(),prompt.size(),tokens.data(),tokens.size(),true,true)!=-n) throw std::runtime_error("Tokenisation impossible");
+    // The existing prompt limit is also a safe capacity. A negative return
+    // means the input does not fit, never truncate it or tokenize it twice.
+    std::vector<llama_token> tokens(1800);
+    const int n=llama_tokenize(vocab,prompt.data(),prompt.size(),tokens.data(),tokens.size(),true,true);
+    if(n<=0) throw std::runtime_error("Prompt vide ou trop long (contexte 2048)");
+    tokens.resize(n);
     auto cp=llama_context_default_params();
     cp.n_ctx=2048;
     // Keep a full logical batch, like the last published release. llama.cpp
@@ -157,18 +160,22 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       throw std::runtime_error(stopped?"Generation annulee":"Echec du calcul initial");
     const auto prefill_ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-prefill_start).count();
     __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","prefill finished; prompt_tokens=%zu elapsed_ms=%lld",tokens.size(),(long long)prefill_ms);
-    std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
-    if(!sampler) throw std::runtime_error("Echantillonneur non disponible");
+    const int vocab_size=llama_vocab_n_tokens(vocab);
+    if(vocab_size<=0)throw std::runtime_error("Vocabulaire vide");
+    std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(nullptr,llama_sampler_free);
     if(grammar){
+      sampler.reset(llama_sampler_chain_init(llama_sampler_chain_default_params()));
+      if(!sampler) throw std::runtime_error("Echantillonneur non disponible");
       const char *rules=env->GetStringUTFChars(grammar,nullptr);if(!rules)return nullptr;
       auto *constraint=llama_sampler_init_grammar(vocab,rules,"root");env->ReleaseStringUTFChars(grammar,rules);
       if(!constraint)throw std::runtime_error("Format du média invalide");
       llama_sampler_chain_add(sampler.get(),constraint);
+      auto *greedy=llama_sampler_init_greedy();
+      if(!greedy) throw std::runtime_error("Echantillonneur non disponible");
+      llama_sampler_chain_add(sampler.get(),greedy);
     }
-    auto *greedy=llama_sampler_init_greedy();
-    if(!greedy) throw std::runtime_error("Echantillonneur non disponible");
-    llama_sampler_chain_add(sampler.get(),greedy);
     std::string out;
+    out.reserve(4096);
     jmethodID on_chunk=nullptr;
     if(listener){
       jclass cls=env->GetObjectClass(listener);
@@ -184,7 +191,16 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     auto last=std::chrono::steady_clock::now();
     int limit=std::min({(int)max_tokens,1024,2048-(int)tokens.size()});
     for(int i=0;i<limit && !stopped;i++){
-      llama_token token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
+      // Constrained output must run the full stateful sampler. Plain chat
+      // only needs greedy selection on the last row, with no candidate copy.
+      llama_token token;
+      if(sampler){
+        token=llama_sampler_sample(sampler.get(),ctx.get(),-1);
+      }else{
+        const float *logits=llama_get_logits_ith(ctx.get(),-1);
+        if(!logits)throw std::runtime_error("Scores de génération indisponibles");
+        token=first_max_token(logits,vocab_size);
+      }
       if(llama_vocab_is_eog(vocab,token)) break;
       ++generated_tokens;
       char small[256]; int len=llama_token_to_piece(vocab,token,small,sizeof(small),0,false);

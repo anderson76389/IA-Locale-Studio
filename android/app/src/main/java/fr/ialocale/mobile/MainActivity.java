@@ -35,8 +35,10 @@ public final class MainActivity extends Activity {
     private boolean fingerOnChat,scrollLogged;
     private final InferencePolicy.Motion motion=new InferencePolicy.Motion();
     private volatile boolean parkedStream;
+    private boolean catchUpStream;
     private void wakeStream(){
         if(!parkedStream)return;
+        catchUpStream=true;
         parkedStream=false;
         signalStream();
     }
@@ -59,6 +61,7 @@ public final class MainActivity extends Activity {
             if(remaining>0){ui.postDelayed(this,remaining);return;}
             scrollPending=false;
             if(activeStream!=null&&foreground&&!isDestroyed()){
+                catchUpStream=true;
                 parkedStream=false;
                 signalStream();
             }
@@ -581,7 +584,11 @@ public final class MainActivity extends Activity {
         // Preserve consecutive vsyncs during normal delivery. Coalesce only
         // when this frame already spent half a 60 Hz budget before delivery.
         boolean compact=System.nanoTime()-frameTime>8_000_000L;
-        String chunk=activeStream.nextFrame(frameTime,streamShown&&!fingerOnChat?revealInterval:0,compact);
+        // Deliver unread text in one traversal after a gesture. New tokens
+        // resume their normal cadence, even on high-refresh displays.
+        boolean pace=streamShown&&!fingerOnChat&&!catchUpStream;
+        catchUpStream=false;
+        String chunk=activeStream.nextFrame(frameTime,pace?revealInterval:0,compact);
         if(activeStream.hasTail())signalStream();
         if(chunk==null)return;
         int lines=liveAnswer.getLineCount();
@@ -599,7 +606,8 @@ public final class MainActivity extends Activity {
         frames.removeFrameCallback(streamTick);
         streamScheduled.set(false);
         if(replyCursor!=null){replyCursor.close();replyCursor=null;}
-        if(liveAnswer!=null)liveAnswer.setTextIsSelectable(true);
+        // Do not rebuild selection spans for a cancelled or removed view.
+        if(liveAnswer==output&&output!=null)output.setTextIsSelectable(true);
         activeStream=null;
         parkedStream=false;resetMotion();
         liveAnswer=null;
@@ -1057,7 +1065,7 @@ public final class MainActivity extends Activity {
             resetMotion();
             scroll.scrollTo(0,Math.max(0,root.getHeight()-scroll.getHeight()));
             parkedStream=false;
-            if(activeStream!=null)signalStream();
+            if(activeStream!=null){catchUpStream=true;signalStream();}
         });
         newest.setVisibility(View.INVISIBLE);
         MobileChrome.configure(newest,MobileChrome.CONTAINER_HIGH,MobileChrome.TEXT,24);
@@ -2713,6 +2721,7 @@ public final class MainActivity extends Activity {
             revealInterval=policy.chatSnapshotMs()<=166?policy.chatSnapshotMs():0;
             resetMotion();scrollLogged=false;
             parkedStream=false;
+            catchUpStream=false;
             activeStream=buffer;
             liveAnswer=pendingAnswer;
             liveAnswer.setTextIsSelectable(false);
@@ -2752,6 +2761,7 @@ public final class MainActivity extends Activity {
                     endStream();
                     if(!test){
                         thread=nextThread;
+                        pendingAnswer.setTextIsSelectable(true);
                         displayReply(pendingAnswer,answer,formatted);
                         submittedDraft="";
                     }else output.setText(answer);
