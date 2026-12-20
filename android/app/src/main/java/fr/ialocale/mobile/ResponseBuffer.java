@@ -56,8 +56,16 @@ final class ResponseBuffer {
     private long started;
     private static final long FRAME_NS=16_666_667L;
     private long stepNs=FRAME_NS;
-    private final java.text.BreakIterator boundaries=
-        java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);
+    private java.text.BreakIterator boundaries;
+    private boolean simple;
+    private static boolean simpleText(String value){
+        // CR + LF is the only multi-unit grapheme in ASCII.
+        for(int i=0;i<value.length();i++){
+            char c=value.charAt(i);
+            if(c>127||c=='\r')return false;
+        }
+        return true;
+    }
 
     boolean hasTail(){return offset<batch.length();}
 
@@ -82,7 +90,13 @@ final class ResponseBuffer {
             slots=Math.min(11,Math.max(1,(intervalMs*(compact?30:60)+500)/1000));
             // Do not pace a backlog after scrolling or resuming the app.
             pace=pace&&!behind&&batch.length()<=64;
-            if(pace)boundaries.setText(batch);
+            if(pace){
+                simple=simpleText(batch);
+                if(!simple){
+                    if(boundaries==null)boundaries=java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);
+                    boundaries.setText(batch);
+                }
+            }
         }
         if(!hasTail())return null;
         long age=Math.max(0,nanos-started);
@@ -96,7 +110,7 @@ final class ResponseBuffer {
             if(target<=offset)return null;
             if(target<end){
                 // Don't reveal a partial emoji, combining mark or surrogate.
-                int boundary=boundaries.following(target-1);
+                int boundary=simple?target:boundaries.following(target-1);
                 if(boundary>offset)end=boundary;
             }
         }

@@ -149,7 +149,7 @@ def report_failure(exc_type,exc_value,tb):
     for name,args in [
         ("crash",("logcat","-b","crash","-d")),
         ("activity",("shell","dumpsys","activity","activities")),
-        ("ui",("logcat","-d","-s","ClaudeUI:D","AndroidRuntime:E")),
+        ("ui",("logcat","-d","-s","ClaudeUI:D","ClaudeNative:D","AndroidRuntime:E")),
     ]:
         try:
             content=adb(*args)
@@ -636,6 +636,8 @@ def measure_chat(prefix=""):
         raise AssertionError("Inference did not start")
     measure_gesture(prefix+"05-defilement-pendant-calcul")
     log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+    if not prefix:
+        assert "Q4_K kernel: verified SIMD" in log,log
     assert "chat scrolled during inference" in log, log
     assert "generation finished;" not in log, "Model finished before the end of the swipe"
     # Scroll again during actual token delivery, separately from model prefill.
@@ -644,7 +646,10 @@ def measure_chat(prefix=""):
         tap(jump)
         time.sleep(.45)
         measure_gesture(prefix+f"05-defilement-pendant-calcul-{attempt}")
-    tap(jump)
+    # Resolve the current button bounds after the fling. A stale coordinate
+    # must not turn a missed tap into a five-minute wait for an offscreen reply.
+    tap(wait_visible("Dernier message")["Dernier message"])
+    assert "Dernier message" not in view(), "Jump did not hold after scrolling"
     deadline=time.monotonic()+300
     while time.monotonic()<deadline:
         log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
@@ -701,6 +706,19 @@ def measure_chat(prefix=""):
     else:
         raise AssertionError("Model did not recover after scrolling")
     (METRICS/(prefix+"scroll-timings.txt")).write_text(log,encoding="utf-8")
+    initial=re.search(r"prefill finished; prompt_tokens=(\d+) elapsed_ms=(\d+)",log)
+    first=re.search(r"first response snapshot; latency_ms=(\d+)",log)
+    final=re.search(r"generation finished; tokens=(\d+) elapsed_ms=(\d+)",log)
+    assert initial and first and final, "Missing generation timing"
+    latency=int(first[1])
+    elapsed=int(final[2])
+    count=int(final[1])
+    assert elapsed>latency>0 and count>1
+    timing={"prompt_tokens":int(initial[1]),"prefill_ms":int(initial[2]),
+            "first_ms":latency,"tokens":count,"elapsed_ms":elapsed,
+            "decode_tokens_s":round(1000*(count-1)/(elapsed-latency),2)}
+    measurements[prefix+"generation"]=timing
+    print("GENERATION",prefix or "candidate",json.dumps(timing),flush=True)
     assert "response displayed progressively" in log,log
     nodes=wait_visible("Dernier message","Générer localement")
     tap(nodes["Dernier message"])
@@ -712,19 +730,19 @@ def measure_chat(prefix=""):
 def compare_release():
     # The disposable CI emulator is the only supported target for APK swaps.
     # Reuse the production upgrade fixture when available. The first paired
-    # PR run uses the published 1.1.3 APK, pinned to its release digest.
+    # PR run uses the published 1.1.4 APK, pinned to its release digest.
     if os.environ.get("GITHUB_ACTIONS")!="true":return
     if not any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
         raise RuntimeError("Comparison requires the CI emulator")
     runner=Path(os.environ["RUNNER_TEMP"])
     previous=runner/"previous-claude"/"IA-Locale-Studio.apk"
     if not previous.exists():
-        if Path("VERSION").read_text().strip()!="1.1.4":return
-        previous=runner/"compare-1.1.3.apk"
+        if Path("VERSION").read_text().strip()!="1.1.5":return
+        previous=runner/"compare-1.1.4.apk"
         subprocess.run(["curl","-fsSL","--retry","2","--max-time","120",
-            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.3/IA-Locale-Studio.apk",
+            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.4/IA-Locale-Studio.apk",
             "-o",str(previous)],check=True)
-        if hashlib.sha256(previous.read_bytes()).hexdigest()!="6a1aaec2fd110f6a5a0e9c6b7a5361bf38af110eaf5778801a11c688998a50eb":
+        if hashlib.sha256(previous.read_bytes()).hexdigest()!="1c86b5e1750337e2f7fbc6f36e5ac995aa326fd8bd2f5da502897655c6707709":
             raise RuntimeError("Unexpected baseline APK")
     # Transfer only the verified public GGUF. No copy of app preferences,
     # databases, credentials or user documents is needed.
@@ -745,6 +763,7 @@ def compare_release():
         put("shared_prefs/MainActivity.xml",b'<map><string name="model">benchmark.gguf</string>'
             b'<string name="name-benchmark.gguf">SmolLM2-135M-Instruct</string></map>')
         measure_chat("reference-")
+        assert measurements["generation"]["prompt_tokens"]==measurements["reference-generation"]["prompt_tokens"], "Different prompt sizes"
     finally:
         adb("uninstall",PACKAGE)
         adb("install",sys.argv[1])

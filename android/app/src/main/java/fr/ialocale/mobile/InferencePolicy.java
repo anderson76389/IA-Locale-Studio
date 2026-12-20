@@ -52,9 +52,12 @@ final class InferencePolicy {
      * fling, but let a stationary press expire without waiting for ACTION_UP. */
     static final class Motion {
         private long until,nextHint;
-        private boolean reading;
-        void scroll(int remaining,int slop){reading=remaining>slop;}
-        boolean follow(int remaining,int threshold){return !reading&&remaining<=threshold;}
+        private boolean reading,pinned;
+        void jump(){reset();pinned=true;}
+        void releasePin(){pinned=false;}
+        boolean pinned(){return pinned;}
+        void scroll(int remaining,int slop){pinned=false;reading=remaining>slop;}
+        boolean follow(int remaining,int threshold){return pinned||(!reading&&remaining<=threshold);}
         boolean moved(long now){
             until=now+96;
             if(now<nextHint)return false;
@@ -62,6 +65,6 @@ final class InferencePolicy {
             return true;
         }
         long delay(long now){return Math.max(0,until-now);}
-        void reset(){until=nextHint=0;reading=false;}
+        void reset(){until=nextHint=0;reading=pinned=false;}
     }
 }

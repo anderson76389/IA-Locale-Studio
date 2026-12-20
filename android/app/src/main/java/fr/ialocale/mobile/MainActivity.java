@@ -35,8 +35,10 @@ public final class MainActivity extends Activity {
     private boolean fingerOnChat,scrollLogged;
     private final InferencePolicy.Motion motion=new InferencePolicy.Motion();
     private volatile boolean parkedStream;
+    private boolean catchUpStream;
     private void wakeStream(){
         if(!parkedStream)return;
+        catchUpStream=true;
         parkedStream=false;
         signalStream();
     }
@@ -59,6 +61,7 @@ public final class MainActivity extends Activity {
             if(remaining>0){ui.postDelayed(this,remaining);return;}
             scrollPending=false;
             if(activeStream!=null&&foreground&&!isDestroyed()){
+                catchUpStream=true;
                 parkedStream=false;
                 signalStream();
             }
@@ -581,7 +584,11 @@ public final class MainActivity extends Activity {
         // Preserve consecutive vsyncs during normal delivery. Coalesce only
         // when this frame already spent half a 60 Hz budget before delivery.
         boolean compact=System.nanoTime()-frameTime>8_000_000L;
-        String chunk=activeStream.nextFrame(frameTime,streamShown&&!fingerOnChat?revealInterval:0,compact);
+        // Deliver unread text in one traversal after a gesture. New tokens
+        // resume their normal cadence, even on high-refresh displays.
+        boolean pace=streamShown&&!fingerOnChat&&!catchUpStream;
+        catchUpStream=false;
+        String chunk=activeStream.nextFrame(frameTime,pace?revealInterval:0,compact);
         if(activeStream.hasTail())signalStream();
         if(chunk==null)return;
         int lines=liveAnswer.getLineCount();
@@ -591,7 +598,8 @@ public final class MainActivity extends Activity {
             streamShown=true;
             android.util.Log.d("ClaudeUI","response displayed progressively");
         }
-        if(liveAnswer.isLayoutRequested()||lines!=liveAnswer.getLineCount())followBottom(follow);
+        if(motion.pinned()&&chatScroll.canScrollVertically(1))followBottom(true);
+        else if(liveAnswer.isLayoutRequested()||lines!=liveAnswer.getLineCount())followBottom(follow);
     }
 
     private void endStream(){
@@ -599,7 +607,8 @@ public final class MainActivity extends Activity {
         frames.removeFrameCallback(streamTick);
         streamScheduled.set(false);
         if(replyCursor!=null){replyCursor.close();replyCursor=null;}
-        if(liveAnswer!=null)liveAnswer.setTextIsSelectable(true);
+        // Do not rebuild selection spans for a cancelled or removed view.
+        if(liveAnswer==output&&output!=null)output.setTextIsSelectable(true);
         activeStream=null;
         parkedStream=false;resetMotion();
         liveAnswer=null;
@@ -996,6 +1005,7 @@ public final class MainActivity extends Activity {
                 int action=event.getActionMasked();
                 if(action==android.view.MotionEvent.ACTION_DOWN){
                     scrollLogged=false;
+                    motion.releasePin();
                     fingerOnChat=true;scrollEpoch++;clearFollow();
                     prioritizeScroll();
                 }
@@ -1003,6 +1013,20 @@ public final class MainActivity extends Activity {
                 if(!handled||action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL)
                     fingerOnChat=false;
                 return handled;
+            }
+            @Override public boolean onGenericMotionEvent(android.view.MotionEvent event){
+                if(event.getActionMasked()==android.view.MotionEvent.ACTION_SCROLL)motion.releasePin();
+                return super.onGenericMotionEvent(event);
+            }
+            @Override public boolean executeKeyEvent(android.view.KeyEvent event){
+                motion.releasePin();
+                return super.executeKeyEvent(event);
+            }
+            @Override public boolean performAccessibilityAction(int action,Bundle args){
+                if(action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                        ||action==android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    motion.releasePin();
+                return super.performAccessibilityAction(action,args);
             }
         };
         chatScroll=scroll;
@@ -1055,9 +1079,12 @@ public final class MainActivity extends Activity {
         Button newest=MobileChrome.icon(this,"latest","Dernier message",false,v->{
             clearFollow();
             resetMotion();
+            // The next buffered append can be taller than the viewport.
+            // Keep the explicit jump anchored until the reader intervenes.
+            if(activeStream!=null)motion.jump();
             scroll.scrollTo(0,Math.max(0,root.getHeight()-scroll.getHeight()));
             parkedStream=false;
-            if(activeStream!=null)signalStream();
+            if(activeStream!=null){catchUpStream=true;signalStream();}
         });
         newest.setVisibility(View.INVISIBLE);
         MobileChrome.configure(newest,MobileChrome.CONTAINER_HIGH,MobileChrome.TEXT,24);
@@ -1085,7 +1112,11 @@ public final class MainActivity extends Activity {
             if(parkedStream&&!scrollPending&&y>oldY)wakeStream();
             updateJump.run();
         });
-        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updateJump.run());
+        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(motion.pinned()&&!fingerOnChat&&b-t!=ob-ot)
+                scroll.scrollTo(0,Math.max(0,b-t-scroll.getHeight()));
+            updateJump.run();
+        });
         scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             updateJump.run();
             if(b-t!=ob-ot||r-l!=or-ol)wakeStream();
@@ -2713,6 +2744,7 @@ public final class MainActivity extends Activity {
             revealInterval=policy.chatSnapshotMs()<=166?policy.chatSnapshotMs():0;
             resetMotion();scrollLogged=false;
             parkedStream=false;
+            catchUpStream=false;
             activeStream=buffer;
             liveAnswer=pendingAnswer;
             liveAnswer.setTextIsSelectable(false);
@@ -2752,6 +2784,7 @@ public final class MainActivity extends Activity {
                     endStream();
                     if(!test){
                         thread=nextThread;
+                        pendingAnswer.setTextIsSelectable(true);
                         displayReply(pendingAnswer,answer,formatted);
                         submittedDraft="";
                     }else output.setText(answer);
