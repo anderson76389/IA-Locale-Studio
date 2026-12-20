@@ -36,7 +36,9 @@ final class InferencePolicy {
     // Only the foreground chat has a display-synchronised consumer. Keep
     // the WebUI cadence and all thermal / power restrictions unchanged.
     int chatSnapshotMs(){
-        if(snapshotMs==180)return 96;
+        // A single decoder often takes 65-95 ms per token. Waiting 96 ms
+        // then holds the first token until the following decode completes.
+        if(snapshotMs==180)return threads==1?64:96;
         if(snapshotMs==120)return 64;
         return snapshotMs;
     }

@@ -36,11 +36,10 @@ struct FrameBudget {
     // Sleep until the end of the gesture reservation or cancellation, not
     // every 3 ms. Merge overlapping input hints but always leave time for
     // inference to progress during sustained scrolling.
-    // During prefill, keep the prompt moving. Once text is on screen,
-    // avoid repeatedly waking the decoder midway through a swipe. Even
-    // sustained gestures yield back to inference at least every 1.5 s.
-    // Short gestures release the worker within the same 80 ms hint.
-    const auto limit=now+(streaming?1500:320);
+    // Coalesce longer compute tiles only while processing the prompt.
+    // Once output starts, preserve the short decode windows so that a
+    // continuous swipe cannot stall token delivery.
+    const auto limit=now+(streaming?160:320);
     std::unique_lock<std::mutex> lock(pause_mutex);
     while(now<limit&&!stopped.load()){
       auto deadline=std::min(limit,frame_until.exchange(0,std::memory_order_relaxed));
@@ -49,7 +48,7 @@ struct FrameBudget {
                              []{return stopped.load();});
       now=monotonic_ms();
     }
-    resume_until=now+(streaming?16:8);
+    resume_until=now+(streaming?4:8);
   }
 };
 static std::once_flag initialized;

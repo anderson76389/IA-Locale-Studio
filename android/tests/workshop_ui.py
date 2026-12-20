@@ -490,7 +490,13 @@ for category, question in [("Texte", "Reply with OK"), ("Code", "Print 42 in Pyt
 stream_log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
 assert "first response snapshot" in stream_log, "Native streaming callback missing"
 assert "response displayed progressively" in stream_log, "UI never consumed a response snapshot"
-assert re.search(r"adaptive policy; threads=[1-3] batch=2048 ubatch=(128|256) pool=(internal|external) poll=0 snapshot_ms=(96|250|350)",stream_log), "Adaptive default policy was not used by native generation"
+# Earlier entries include the WebUI and media jobs. Inspect the two
+# native replies just generated, with their own foreground cadence.
+policies=re.findall(r"adaptive policy; threads=([1-3]) batch=2048 ubatch=(128|256) pool=(internal|external) poll=0 snapshot_ms=(\d+)",stream_log)
+assert len(policies)>=2, "Native adaptive policy not observed for both workshops"
+for threads,ubatch,pool,cadence in policies[-2:]:
+    if cadence not in ("250","350"):
+        assert (ubatch,pool,cadence)==(("128","internal","64") if threads=="1" else ("256","external","96")),policies[-2:]
 assert "prefill finished;" in stream_log, "Native batched prefill not observed"
 print("PASS : snapshots natifs affichés par l'interface")
 for line in stream_log.splitlines():
