@@ -86,6 +86,9 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
     const auto request_start=std::chrono::steady_clock::now();
     std::call_once(initialized, []{
       llama_backend_init();
+      // CPU kernels use a private FP16 lookup table initialized separately
+      // from llama_backend_init. Populate it before the comparison.
+      ggml_cpu_init();
       const bool packed=studio_init_q4()!=0;
       __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","Q4_K kernel: %s",packed?"verified SIMD":"ggml");
     });

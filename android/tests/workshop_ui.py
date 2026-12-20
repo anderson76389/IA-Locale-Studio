@@ -149,7 +149,7 @@ def report_failure(exc_type,exc_value,tb):
     for name,args in [
         ("crash",("logcat","-b","crash","-d")),
         ("activity",("shell","dumpsys","activity","activities")),
-        ("ui",("logcat","-d","-s","ClaudeUI:D","AndroidRuntime:E")),
+        ("ui",("logcat","-d","-s","ClaudeUI:D","ClaudeNative:D","AndroidRuntime:E")),
     ]:
         try:
             content=adb(*args)
@@ -636,6 +636,8 @@ def measure_chat(prefix=""):
         raise AssertionError("Inference did not start")
     measure_gesture(prefix+"05-defilement-pendant-calcul")
     log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
+    if not prefix:
+        assert "Q4_K kernel: verified SIMD" in log,log
     assert "chat scrolled during inference" in log, log
     assert "generation finished;" not in log, "Model finished before the end of the swipe"
     # Scroll again during actual token delivery, separately from model prefill.
@@ -644,7 +646,10 @@ def measure_chat(prefix=""):
         tap(jump)
         time.sleep(.45)
         measure_gesture(prefix+f"05-defilement-pendant-calcul-{attempt}")
-    tap(jump)
+    # Resolve the current button bounds after the fling. A stale coordinate
+    # must not turn a missed tap into a five-minute wait for an offscreen reply.
+    tap(wait_visible("Dernier message")["Dernier message"])
+    assert "Dernier message" not in view(), "Jump did not hold after scrolling"
     deadline=time.monotonic()+300
     while time.monotonic()<deadline:
         log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")

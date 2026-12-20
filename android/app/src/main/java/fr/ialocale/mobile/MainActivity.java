@@ -1064,6 +1064,10 @@ public final class MainActivity extends Activity {
             clearFollow();
             resetMotion();
             scroll.scrollTo(0,Math.max(0,root.getHeight()-scroll.getHeight()));
+            // The button is a sibling of the ScrollView, so its touch does
+            // not stop a previous fling. Replace that trajectory at the new
+            // position before a later computeScroll can pull us away again.
+            scroll.fling(0);
             parkedStream=false;
             if(activeStream!=null){catchUpStream=true;signalStream();}
         });

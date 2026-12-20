@@ -4,6 +4,8 @@
 #include "ggml-cpu.h"
 #include <string.h>
 
+int studio_init_q4(void);
+
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #include <sys/auxv.h>
