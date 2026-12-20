@@ -14,6 +14,7 @@
 #include "llama.h"
 #include "greedy.h"
 #include "ggml-cpu.h"
+extern "C" int studio_init_q4(void);
 static std::atomic<bool> stopped{false};
 // Only the inference worker sleeps. The UI publishes a short-lived hint,
 // never waits on the model lock and never interrupts a decode.
@@ -83,7 +84,11 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
   try {
     if(stopped) throw std::runtime_error("Generation annulee");
     const auto request_start=std::chrono::steady_clock::now();
-    std::call_once(initialized, []{llama_backend_init();});
+    std::call_once(initialized, []{
+      llama_backend_init();
+      const bool packed=studio_init_q4()!=0;
+      __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","Q4_K kernel: %s",packed?"verified SIMD":"ggml");
+    });
     const char *raw=env->GetStringUTFChars(path,nullptr);
     if(!raw) return nullptr;
     std::string file(raw); env->ReleaseStringUTFChars(path,raw);
