@@ -143,12 +143,42 @@ final class MobileChrome {
         target.setCompoundDrawablesRelative(symbol,null,null,null);
         target.setCompoundDrawablePadding(dp(target.getContext(),9));
     }
+    // Repeated reply actions share a small raster at the actual display
+    // density. HWUI can batch these instead of replaying every vector path
+    // in the chat on every scroll. Never retain a View or an Activity.
+    private static final android.util.LruCache<String,android.graphics.Bitmap> actionCache=
+        new android.util.LruCache<String,android.graphics.Bitmap>(256*1024){
+            @Override protected int sizeOf(String key,android.graphics.Bitmap image){
+                return image.getAllocationByteCount();
+            }
+        };
     private static final class Icon extends Button {
         private final Symbol symbol;
-        Icon(Context c,String glyph,int ink){super(c);symbol=new Symbol(glyph,ink);setText("");}
+        private final boolean action;
+        private android.graphics.Bitmap cached;
+        Icon(Context c,String glyph,int ink){
+            super(c);symbol=new Symbol(glyph,ink);setText("");
+            action="copy".equals(glyph)||"edit".equals(glyph)||"refresh".equals(glyph)||"latest".equals(glyph);
+        }
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
             int side=dp(getContext(),24),x=(getWidth()-side)/2,y=(getHeight()-side)/2;
+            if(action&&isEnabled()&&side>0&&side<=128){
+                if(cached==null||cached.getWidth()!=side){
+                    String key=symbol.glyph+":"+symbol.ink+":"+side;
+                    cached=actionCache.get(key);
+                    if(cached==null){
+                        cached=android.graphics.Bitmap.createBitmap(side,side,android.graphics.Bitmap.Config.ARGB_8888);
+                        cached.setDensity(android.graphics.Bitmap.DENSITY_NONE);
+                        symbol.setBounds(0,0,side,side);
+                        symbol.setAlpha(255);
+                        symbol.draw(new Canvas(cached));
+                        actionCache.put(key,cached);
+                    }
+                }
+                canvas.drawBitmap(cached,x,y,null);
+                return;
+            }
             symbol.setBounds(x,y,x+side,y+side);
             symbol.setAlpha(isEnabled()||"send".equals(symbol.glyph)?255:90);
             symbol.draw(canvas);

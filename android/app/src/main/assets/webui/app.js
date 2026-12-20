@@ -168,7 +168,8 @@ async function status(){
  const version=++revision;
  try{
   const s=await request('status');if(version!==revision)return;
-  const model=s.model?'Modèle : '+s.model:'Choisir un modèle dans Claude sur le téléphone';
+  const selected=s.workshopModels?.[kind]??s.model;
+  const model=selected?'Android · '+selected:'Choisir un modèle dans Claude sur le téléphone';
   const message=s.message||'Prêt';
   if($('model').textContent!==model)$('model').textContent=model;
   if($('status').textContent!==message)$('status').textContent=message;
@@ -204,6 +205,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  if(working||kind===b.dataset.kind)return;
  drafts[kind]=$('prompt').value;
  kind=b.dataset.kind;
+ clearTimeout(timer);status();
  $('prompt').placeholder=({Texte:'Pose une question…',Code:'Décris ton projet…',Image:'Décris ton image…',Vidéo:'Décris ta scène…',Musique:'Décris ta musique…'})[kind];
  $('prompt').value=drafts[kind]||'';$('response-limit').hidden=kind!=='Texte'&&kind!=='Code';document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));clearMedia();draw()
 });

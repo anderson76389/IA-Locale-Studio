@@ -73,6 +73,7 @@ function controls(){
   syncWorkshopButtons();
   showIdeas();
   modelHint();
+  for(const button of $('pc-model-list').children)button.disabled=busy()||preparing;
   updateSend();
   syncAttachments();
   $('stop').disabled=!busy()||job.state==='stopping'||!(Object.keys(config).includes(job.kind)||job.kind==='pull'||job.kind==='gguf'||job.kind==='engine-install'||job.kind==='comfy-install');$('benchmark').disabled=busy()||!!status.ollama_error||!(status.models||[]).length;$('backup').disabled=busy();$('restore').disabled=busy()||!$('backup-list').value;$('clear').disabled=busy();$('prompt').disabled=busy();$('models').disabled=busy();$('workflow').disabled=busy();$('trusted').disabled=busy();$('pull').disabled=busy()||!!status.ollama_error;$('start-ollama').disabled=busy()||!status.ollama_setup?.can_start;$('install-ollama').disabled=busy()||enginePlanning||!status.ollama_setup?.can_install;$('engine-amd').disabled=busy()||enginePlanning;$('cancel-engine-install').hidden=!(busy()&&job.kind==='engine-install');$('cancel-engine-install').disabled=job.state==='stopping';$('apply-hardware').disabled=busy()||!hardwareProfile?.model_budget||!textMode();for(const key of ['update-check','update-download','update-apply'])$(key).disabled=busy()||updateWorking;renderUpdateBanner();resourceControls();const canContinue=job.state==="stopped"&&job.continuable&&job.kind===kind;$("continue-response").hidden=!canContinue;$("continue-response").disabled=busy()||resumeWorking||!!status.ollama_error;}
@@ -313,6 +314,75 @@ function restoreChoice(field, key) {
   const name=preference(key);
   if(name && Array.from(field.options).some(o=>o.value===name))field.value=name;
 }
+// The local desktop process owns this inventory. The phone's WebUI
+// reads a different endpoint and never writes an Ollama preference.
+function pcName(){
+  return ({windows:'Windows',linux:'Linux'})[status.platform]||'Ce PC';
+}
+function restorePCChoice(){
+  const field=$('models');
+  if(!field.querySelector('optgroup'))return;
+  field.querySelector(':scope > option[value=""]')?.remove();
+  const saved=preference('model.'+kind);
+  field.selectedIndex=0;
+  if(saved){
+    field.value=saved;
+    if(field.selectedIndex<0){
+      field.prepend(new Option('Modèle indisponible · en choisir un autre',''));
+      field.selectedIndex=0;
+    }
+  }
+}
+function refreshPCModels(){
+  const field=$('models'),models=status.models||[];
+  const group=document.createElement('optgroup');
+  group.label=pcName()+' · Ollama';
+  for(const m of models){
+    const name=m.name||m.model;
+    group.append(new Option(name+' · '+(m.size/1e9).toFixed(1)+' Go',name));
+  }
+  field.replaceChildren(models.length?group:new Option('Aucun modèle Ollama installé',''));
+  if(textMode()&&models.length)restorePCChoice();
+  showPCModels();
+}
+function showPCModels(){
+  const chat=textMode(),models=status.models||[],filter=$('pc-model-filter');
+  const type=({texte:'Texte',code:'Code',image:'Image',video:'Vidéo',musique:'Musique'})[kind];
+  $('pc-model-title').textContent=pcName()+' · '+(chat?'Ollama':'ComfyUI')+' · '+type;
+  filter.hidden=!chat||models.length<2;
+  $('gguf-panel').hidden=!chat;
+  $('pull-form').closest('details').hidden=!chat;
+  $('model-advice').hidden=!chat;
+  const list=$('pc-model-list'),note=$('pc-model-note');
+  list.replaceChildren();
+  if(!chat){
+    note.textContent='Dans l’atelier '+type+', utilise la détection des modèles de ComfyUI sur ce PC.';
+    return;
+  }
+  const query=filter.hidden?'':filter.value.trim().toLowerCase();
+  for(const m of models){
+    const name=m.name||m.model;
+    if(!name.toLowerCase().includes(query))continue;
+    const button=document.createElement('button'),label=document.createElement('span'),size=document.createElement('small');
+    button.type='button';
+    button.value=name;
+    button.setAttribute('aria-pressed',String(name===$('models').value));
+    label.textContent=name;
+    size.textContent=[m.details?.family,(m.size/1073741824).toFixed(2)+' Gio',hardwareProfile?.model_budget&&m.size>hardwareProfile.model_budget?'Mémoire limitée':''].filter(Boolean).join(' · ');
+    label.append(size);button.append(label);
+    button.disabled=busy()||preparing;
+    button.onclick=()=>{
+      if(!textMode()||busy()||preparing)return;
+      $('models').value=name;
+      if(!$('models').value)return;
+      $('models').dispatchEvent(new Event('change'));
+      $('back-chat').click();
+    };
+    list.append(button);
+  }
+  note.textContent=list.childElementCount?'':models.length?'Aucun résultat':status.ollama_error?'Ollama est indisponible sur ce PC.':'Aucun modèle Ollama installé sur ce PC.';
+}
+$('pc-model-filter').oninput=showPCModels;
 function modelHint(){
   const size=status.models?.find(m=>(m.name||m.model)===$('models').value)?.size;
   const budget=hardwareProfile?.model_budget;
@@ -391,7 +461,7 @@ $('prompt').addEventListener('keydown',e=>{
    if(!$('generate').disabled)form.requestSubmit($('generate'));
  }
 });
-$('library-open').onclick=()=>{$('library').scrollIntoView();$('search').focus({preventScroll:true})};
+$('library-open').onclick=()=>{showPCModels();$('library').scrollIntoView();($('pc-model-filter').hidden?$('search'):$('pc-model-filter')).focus({preventScroll:true})};
 $('back-chat').onclick=()=>{window.scrollTo(0,0);$('prompt').focus({preventScroll:true})};
 $('type-size').value=preference('type-size','normal');
 document.documentElement.dataset.typeSize=$('type-size').value;
@@ -693,9 +763,10 @@ function selectKind(k){
   }
   $('code-pad').hidden=k!=='code';document.body.dataset.kind=k;for(const b of document.querySelectorAll('[data-kind]'))if(b.tagName==='BUTTON'){b.classList.toggle('selected',b.dataset.kind===k);b.setAttribute('aria-pressed',String(b.dataset.kind===k))}$('heading').textContent=welcome[k][0];$('subtitle').textContent=welcome[k][1];$('text-settings').hidden=!textMode();$('media-settings').hidden=textMode();$('models').required=textMode();$('attachments').hidden=!textMode();$('attachment').value='';$('prompt').value=drafts.get(k)||'';resizePrompt();transcriptFor(k,turnsByKind.get(k)||[]);
   if(textMode()){
-    $('models').selectedIndex=0;
-    restoreChoice($('models'),'model.'+kind);
+    restorePCChoice();
   }
+  $('pc-model-filter').value='';
+  showPCModels();
   $('library-results').replaceChildren();
   $('result').replaceChildren();$('files').replaceChildren();$('rate').textContent='';
   if(token)outputs();$('workflow').value='';$('trusted').checked=false;msg('');controls();renderComfySetup();renderMediaPreview(job)}
@@ -715,7 +786,7 @@ for (const button of $('tabs').querySelectorAll('button')) {
     if (headingTop < chromeBottom) window.scrollTo(0, 0);bottom();
   };
 }
-$('models').onchange=()=>{remember('model.'+kind,$('models').value);controls()};$('clear').onclick=async()=>{if(preparing||busy()||resumeWorking)return;if(job.continuable&&job.kind===kind){try{await api('generate/discard',{job_id:job.id,confirmed:true});job.continuable=false;}catch(e){msg(e.message);return}}if(kind==='code')$('source-clear').click();delete threads[kind];renderRecent();transcriptFor(kind,[]);$('attachment').value='';$('prompt').value='';$('files').replaceChildren();$('media-preview').replaceChildren();$('media-preview').hidden=true;$('result').textContent='';resizePrompt();msg('');controls();window.scrollTo(0,0);$('prompt').focus({preventScroll:true})};async function refresh(){try{status=await api('status');const model=$('models'),old=model.value;model.replaceChildren();const models=status.models||[];if(!models.length)model.append(new Option('Aucun modèle local détecté',''));for(const m of models)model.append(new Option((m.name||m.model)+' · '+(m.size/1e9).toFixed(1)+' Go',m.name||m.model));if([...model.options].some(o=>o.value===old))model.value=old;restoreChoice(model,'model.'+kind);$('engines').textContent='Ollama '+(status.ollama_error?'indisponible':'joignable')+' · ComfyUI '+(status.comfy_error?'indisponible':'joignable');$('root').textContent='Dossier : '+status.root;const setup=status.ollama_setup||{};$('engine-onboarding').hidden=!status.ollama_error&&!status.comfy_error;$('start-ollama').hidden=!status.ollama_error||!setup.can_start;$('install-ollama').hidden=!status.ollama_error||!setup.can_install;$('engine-amd-option').hidden=!status.ollama_error||!setup.can_install;$('engine-setup-message').textContent=[status.ollama_error?(setup.installed?'Ollama détecté mais non joignable.':'Ollama non détecté. Installez le moteur local.'):null,status.comfy_error?'ComfyUI non joignable. Démarrez votre installation locale pour les ateliers multimédias.':null].filter(Boolean).join(' ');controls();renderComfySetup()}catch(e){$('engines').textContent='Serveur inaccessible';msg(e.message)}}
+$('models').onchange=()=>{if(textMode()&&$('models').value)remember('model.'+kind,$('models').value);showPCModels();controls()};$('clear').onclick=async()=>{if(preparing||busy()||resumeWorking)return;if(job.continuable&&job.kind===kind){try{await api('generate/discard',{job_id:job.id,confirmed:true});job.continuable=false;}catch(e){msg(e.message);return}}if(kind==='code')$('source-clear').click();delete threads[kind];renderRecent();transcriptFor(kind,[]);$('attachment').value='';$('prompt').value='';$('files').replaceChildren();$('media-preview').replaceChildren();$('media-preview').hidden=true;$('result').textContent='';resizePrompt();msg('');controls();window.scrollTo(0,0);$('prompt').focus({preventScroll:true})};async function refresh(){try{status=await api('status');refreshPCModels();$('engines').textContent='Ollama '+(status.ollama_error?'indisponible':'joignable')+' · ComfyUI '+(status.comfy_error?'indisponible':'joignable');$('root').textContent='Dossier : '+status.root;const setup=status.ollama_setup||{};$('engine-onboarding').hidden=!status.ollama_error&&!status.comfy_error;$('start-ollama').hidden=!status.ollama_error||!setup.can_start;$('install-ollama').hidden=!status.ollama_error||!setup.can_install;$('engine-amd-option').hidden=!status.ollama_error||!setup.can_install;$('engine-setup-message').textContent=[status.ollama_error?(setup.installed?'Ollama détecté mais non joignable.':'Ollama non détecté. Installez le moteur local.'):null,status.comfy_error?'ComfyUI non joignable. Démarrez votre installation locale pour les ateliers multimédias.':null].filter(Boolean).join(' ');controls();renderComfySetup()}catch(e){$('engines').textContent='Serveur inaccessible';msg(e.message)}}
 function renderHardwareAdvice(){
  const h=hardwareProfile;
  if(h&&!engineAMDChosen&&!busy()&&!enginePlanning)$('engine-amd').checked=(h.gpus||[]).some(g=>g.vendor==='AMD'&&g.dedicated_bytes>=4294967296);
@@ -1053,7 +1124,7 @@ async function poll(){
  }
 }
 async function start(path,body){try{msg('');const j=await api(path,body);render(j);if(streaming(j))schedulePoll(0);return j}catch(e){msg(e.message);if(path!=='generate')$('maintenance').textContent=e.message}}
-$('generate-form').onsubmit=async e=>{e.preventDefault();if(busy()||preparing)return;preparing=true;syncWorkshopButtons();try{const p=$('prompt').value,q={kind,prompt:p,residency:Number($('residency').value),model:$('models').value,context:Number($('context').value),tokens:Number($('tokens').value),trusted:$('trusted').checked,thread:threads[kind]||''};if(textMode()&&isAssistantCommand(p)){const j=await start('assistant/command',{kind,prompt:p,thread:q.thread});submitted(j,p,q);return}if(textMode()){try{await attachFiles(q)}catch(err){msg(err.message);return}}if(!textMode()){if(kind==='musique'&&$('image-preset-mode').checked&&$('music-style').value)q.prompt=$('music-style').value+' · '+q.prompt;try{q.workflow=await selectedMediaWorkflow(q)}catch(e){msg(e.message);return}}const j=await start('generate',q);submitted(j,p,q)}finally{preparing=false;syncWorkshopButtons()}};$('continue-response').onclick=async()=>{
+$('generate-form').onsubmit=async e=>{e.preventDefault();if(busy()||preparing)return;preparing=true;syncWorkshopButtons();try{const p=$('prompt').value,q={kind,prompt:p,residency:Number($('residency').value),model:textMode()?$('models').value:'',context:Number($('context').value),tokens:Number($('tokens').value),trusted:$('trusted').checked,thread:threads[kind]||''};if(textMode()&&isAssistantCommand(p)){const j=await start('assistant/command',{kind,prompt:p,thread:q.thread});submitted(j,p,q);return}if(textMode()){try{await attachFiles(q)}catch(err){msg(err.message);return}}if(!textMode()){if(kind==='musique'&&$('image-preset-mode').checked&&$('music-style').value)q.prompt=$('music-style').value+' · '+q.prompt;try{q.workflow=await selectedMediaWorkflow(q)}catch(e){msg(e.message);return}}const j=await start('generate',q);submitted(j,p,q)}finally{preparing=false;syncWorkshopButtons()}};$('continue-response').onclick=async()=>{
  if(busy()||preparing||resumeWorking||job.state!=='stopped'||!job.continuable||job.kind!==kind)return;
  if(!confirm('Continuer la réponse avec la demande et le modèle d’origine ? Une nouvelle inférence locale reprend le texte déjà obtenu ; ce n’est pas une restauration exacte du calcul.'))return;
  resumeWorking=true;preparing=true;controls();
@@ -1222,7 +1293,7 @@ $('offline-test').onclick=async()=>{
  preparing=true;syncWorkshopButtons();
  try{
   const prompts={image:'Un paysage de montagne au lever du soleil',video:'A gentle camera movement over a mountain landscape',musique:'Soft instrumental piano melody'};
-  const q={kind,model:$('models').value,prompt:prompts[kind]||'Réponds simplement OK.',tokens:64,context:2048,trusted:$('trusted').checked};
+  const q={kind,model:textMode()?$('models').value:'',prompt:prompts[kind]||'Réponds simplement OK.',tokens:64,context:2048,trusted:$('trusted').checked};
   if(!textMode())q.workflow=await selectedMediaWorkflow(q);
   const j=await start('generate',q);if(j)pending={id:j.id,prompt:q.prompt};
  }catch(e){msg(e.message)}finally{preparing=false;syncWorkshopButtons()}

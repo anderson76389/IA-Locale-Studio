@@ -91,6 +91,7 @@ class Engine(http.server.BaseHTTPRequestHandler):
             Engine.memory_releases.append('comfy');self.send_response(200);self.end_headers()
         else:self.send_error(404)
 def import_gguf(page):
+    page.click('button[data-kind=texte]')
     page.click('#library-open')
     page.click('#gguf-panel summary')
     feedback=page.locator('#gguf-feedback')
@@ -107,6 +108,22 @@ def import_gguf(page):
     expect(page.locator('#models option[value="test-q4:latest"]')).to_have_count(1)
     upload('Test Q4.gguf',GGUF)
     expect(feedback).to_contain_text('existe déjà')
+    expect(page.locator('#pc-model-title')).to_contain_text('Ollama · Texte')
+    page.fill('#pc-model-filter','test-q4')
+    expect(page.locator('#pc-model-list button')).to_have_count(1)
+    page.click('#pc-model-list button')
+    expect(page.locator('#models')).to_have_value('test-q4:latest')
+    page.click('button[data-kind=code]')
+    expect(page.locator('#models')).to_have_value('local:1')
+    page.click('button[data-kind=image]')
+    expect(page.locator('#pc-model-title')).to_contain_text('ComfyUI · Image')
+    expect(page.locator('#pc-model-list button')).to_have_count(0)
+    expect(page.locator('#gguf-panel')).to_be_hidden()
+    page.click('button[data-kind=texte]')
+    expect(page.locator('#models')).to_have_value('test-q4:latest')
+    page.reload()
+    expect(page.locator('#models')).to_have_value('test-q4:latest')
+    print('PASS choix du modèle par atelier, sélection persistante et séparation Ollama / ComfyUI')
     print('PASS import GGUF via le navigateur, fichier invalide, partie numérotée, sélection et doublon')
 
 def wait_url(url):
@@ -121,7 +138,7 @@ def mobile_browser(browser):
     tab = browser.new_page(viewport={'width':390,'height':844}, has_touch=True)
     errors = []
     tab.on('pageerror', lambda e: errors.append(str(e)))
-    status = {'model':'local','message':'Prêt','busy':False,'webBusy':False}
+    status = {'model':'local','workshopModels':{'Texte':'local','Code':'coder.gguf'},'message':'Prêt','busy':False,'webBusy':False}
     generations = []
     def serve(route):
         path = route.request.url.split('/')[-1].split('#')[0]
@@ -141,7 +158,7 @@ def mobile_browser(browser):
             route.abort()
     tab.route('**/*',serve)
     tab.goto('http://localhost/#'+'a'*64)
-    expect(tab.locator('#model')).to_have_text('Modèle : local')
+    expect(tab.locator('#model')).to_have_text('Android · local')
     assert '#' not in tab.url
     tab.click('#preferences summary')
     tab.select_option('#reading','large')
@@ -150,7 +167,7 @@ def mobile_browser(browser):
     tab.reload()
     expect(tab.locator('html')).to_have_attribute('data-reading','large')
     expect(tab.locator('html')).to_have_attribute('data-still','true')
-    expect(tab.locator('#model')).to_have_text('Modèle : local')
+    expect(tab.locator('#model')).to_have_text('Android · local')
     expect(tab.locator('.welcome-mark')).to_be_visible()
     expect(tab.locator('#send')).to_be_disabled()
     tab.fill('#prompt','Brouillon privé')
@@ -159,8 +176,10 @@ def mobile_browser(browser):
         expect(tab.locator('#prompt')).to_have_value('Brouillon privé')
         assert tab.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
     tab.click('button[data-kind=Code]')
+    expect(tab.locator('#model')).to_have_text('Android · coder.gguf')
     expect(tab.locator('#prompt')).to_have_value('')
     tab.click('button[data-kind=Texte]')
+    expect(tab.locator('#model')).to_have_text('Android · local')
     expect(tab.locator('#prompt')).to_have_value('Brouillon privé')
     tab.click('#send')
     expect(tab.locator('#conversation pre')).to_have_text('<img src=x> réponse')

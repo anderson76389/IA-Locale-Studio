@@ -67,7 +67,9 @@ def record_phase(name):
     # raw frame deadlines, without changing Android's reported jank counters.
     blocks=gfx.split("---PROFILEDATA---")
     late=[]
+    intervals=[]
     for block in blocks[1::2]:
+        previous=None
         for row in csv.DictReader(block.strip().splitlines()):
             if row.get("Flags")!="0" or not row.get("FrameDeadline"):continue
             due=int(row["FrameDeadline"])
@@ -75,6 +77,12 @@ def record_phase(name):
             done=int(row["FrameCompleted"])
             if due>start and start<=done<2**63-1:
                 late.append(max(0,done-due)/1e6)
+                if previous is not None and start>previous:intervals.append((start-previous)/1e6)
+                previous=start
+    if intervals:
+        result["vsync_gap_p95_ms"]=round(sorted(intervals)[(95*len(intervals)-1)//100],3)
+        result["vsync_gaps_over_25ms"]=sum(v>25 for v in intervals)
+        result["vsync_intervals"]=len(intervals)
     if late:
         result["raw_sample"]=len(late)
         result["overrun_p95_ms"]=round(sorted(late)[(95*len(late)-1)//100],3)
@@ -300,7 +308,7 @@ print("PASS: edge-to-edge controls, attachment menu and real Android file picker
 reset_frames()
 tap(wait_visible("Choisir un modèle ▾")["Choisir un modèle ▾"])
 sheet=view()
-require_visible(sheet,"Importer un modèle GGUF","Bibliothèque Hugging Face","Tester hors ligne")
+require_visible(sheet,"Android · Texte · GGUF sur cet appareil","Importer un modèle GGUF","Bibliothèque Hugging Face","Tester hors ligne")
 capture("02-modele")
 adb("shell","input","keyevent","4")
 tap(view()["Historique"])
@@ -405,6 +413,32 @@ adb("shell","wm","density","320")
 time.sleep(2)
 require_visible(view(),"Claude","Historique","Générer localement")
 capture("06-chat-grand-ecran")
+# The second entry is a copy of the validated test model inside the
+# disposable emulator only. Exercise two real files without another download.
+if os.environ.get("GITHUB_ACTIONS")=="true" and any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
+    first_model=next(n for n in private("ls","files/models").splitlines() if re.fullmatch(r"modele-[0-9a-f-]+[.]gguf",n))
+    private("cp","files/models/"+first_model,"files/models/second.gguf")
+    def switch_to(name):
+        tap(wait_visible("Historique")["Historique"])
+        tap(wait_visible(name)[name])
+    def choose_gguf(current,choice):
+        tap(wait_visible(current+" ▾")[current+" ▾"])
+        sheet=wait_visible(choice,"Android · Image · GGUF sur cet appareil")
+        assert "Ollama" not in sheet and "ComfyUI" not in sheet
+        capture("19-selection-android")
+        tap(sheet[choice])
+        wait_visible(choice+" ▾")
+    switch_to("Image")
+    choose_gguf("SmolLM2-135M-Instruct","second.gguf")
+    switch_to("Texte")
+    wait_visible("SmolLM2-135M-Instruct ▾")
+    switch_to("Image")
+    wait_visible("second.gguf ▾")
+    choose_gguf("second.gguf","SmolLM2-135M-Instruct")
+    switch_to("Texte")
+    wait_visible("SmolLM2-135M-Instruct ▾")
+    private("rm","files/models/second.gguf")
+    print("PASS : choix GGUF direct et indépendant entre Image et Texte",flush=True)
 check_webui()
 for category, ext in [("Image","png"),("Vidéo","mp4"),("Musique","wav")]:
     tap(view()["Historique"])
@@ -678,19 +712,19 @@ def measure_chat(prefix=""):
 def compare_release():
     # The disposable CI emulator is the only supported target for APK swaps.
     # Reuse the production upgrade fixture when available. The first paired
-    # PR run uses the published 1.1.2 APK, pinned to its release digest.
+    # PR run uses the published 1.1.3 APK, pinned to its release digest.
     if os.environ.get("GITHUB_ACTIONS")!="true":return
     if not any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
         raise RuntimeError("Comparison requires the CI emulator")
     runner=Path(os.environ["RUNNER_TEMP"])
     previous=runner/"previous-claude"/"IA-Locale-Studio.apk"
     if not previous.exists():
-        if Path("VERSION").read_text().strip()!="1.1.3":return
-        previous=runner/"compare-1.1.2.apk"
+        if Path("VERSION").read_text().strip()!="1.1.4":return
+        previous=runner/"compare-1.1.3.apk"
         subprocess.run(["curl","-fsSL","--retry","2","--max-time","120",
-            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.2/IA-Locale-Studio.apk",
+            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.3/IA-Locale-Studio.apk",
             "-o",str(previous)],check=True)
-        if hashlib.sha256(previous.read_bytes()).hexdigest()!="a2c75b86598d0fa92167eb9c7ecc44c614ee6def5fdee356e058f7c8cffb9e5d":
+        if hashlib.sha256(previous.read_bytes()).hexdigest()!="6a1aaec2fd110f6a5a0e9c6b7a5361bf38af110eaf5778801a11c688998a50eb":
             raise RuntimeError("Unexpected baseline APK")
     # Transfer only the verified public GGUF. No copy of app preferences,
     # databases, credentials or user documents is needed.
