@@ -1020,10 +1020,15 @@ public final class MainActivity extends Activity {
             android.view.Gravity.CENTER_HORIZONTAL|android.view.Gravity.BOTTOM);
         jumpParams.bottomMargin=dp(6);
         readingPane.addView(newest,jumpParams);
-        Runnable updateJump=()->newest.setVisibility(nearBottom()?View.INVISIBLE:View.VISIBLE);
+        final int readingSlop=dp(6),followDistance=dp(96);
+        Runnable updateJump=()->{
+            int remaining=root.getHeight()-scroll.getHeight()-scroll.getScrollY();
+            int visibility=motion.follow(remaining,followDistance)?View.INVISIBLE:View.VISIBLE;
+            if(newest.getVisibility()!=visibility)newest.setVisibility(visibility);
+        };
         scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
             if(activeStream!=null&&y!=oldY&&(fingerOnChat||motion.delay(android.os.SystemClock.uptimeMillis())>0)){
-                motion.scroll(root.getHeight()-scroll.getHeight()-y,dp(6));
+                motion.scroll(root.getHeight()-scroll.getHeight()-y,readingSlop);
                 prioritizeScroll();
                 if(fingerOnChat&&!scrollLogged){
                     scrollLogged=true;

@@ -28,6 +28,7 @@ extern "C" JNIEXPORT void JNICALL Java_fr_ialocale_mobile_MainActivity_reserveFr
 }
 struct FrameBudget {
   int64_t resume_until=0;
+  bool streaming=false;
   void yield_for_ui(){
     if(!frame_until.load(std::memory_order_relaxed))return;
     auto now=monotonic_ms();
@@ -35,10 +36,11 @@ struct FrameBudget {
     // Sleep until the end of the gesture reservation or cancellation, not
     // every 3 ms. Merge overlapping input hints but always leave time for
     // inference to progress during sustained scrolling.
-    // A continuous fling used to restart a compute burst every 160 ms.
-    // Allow two such windows to coalesce, but never extend the 80 ms
-    // input hint after motion ends. Cancellation still wakes immediately.
-    const auto limit=now+320;
+    // During prefill, keep the prompt moving. Once text is on screen,
+    // avoid repeatedly waking the decoder midway through a swipe. Even
+    // sustained gestures yield back to inference at least every 1.5 s.
+    // Short gestures release the worker within the same 80 ms hint.
+    const auto limit=now+(streaming?1500:320);
     std::unique_lock<std::mutex> lock(pause_mutex);
     while(now<limit&&!stopped.load()){
       auto deadline=std::min(limit,frame_until.exchange(0,std::memory_order_relaxed));
@@ -47,7 +49,7 @@ struct FrameBudget {
                              []{return stopped.load();});
       now=monotonic_ms();
     }
-    resume_until=now+8;
+    resume_until=now+(streaming?16:8);
   }
 };
 static std::once_flag initialized;
@@ -206,6 +208,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
           __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","first response snapshot; latency_ms=%lld",(long long)ms);
         }
         ++snapshots;sent=true;sent_bytes=out.size();last=now;
+        budget.streaming=true;
       }
       if(i+1<limit)budget.yield_for_ui();
       if(i+1<limit && !stopped && llama_decode(ctx.get(),llama_batch_get_one(&token,1))!=0) throw std::runtime_error(stopped?"Generation annulee":"Echec de la generation");
