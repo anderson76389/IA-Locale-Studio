@@ -599,7 +599,12 @@ def measure_chat(prefix=""):
     assert "chat scrolled during inference" in log, log
     assert "generation finished;" not in log, "Model finished before the end of the swipe"
     # Scroll again during actual token delivery, separately from model prefill.
-    tap(wait_visible("Dernier message")["Dernier message"])
+    jump=wait_visible("Dernier message")["Dernier message"]
+    for attempt in (2,3):
+        tap(jump)
+        time.sleep(.45)
+        measure_gesture(prefix+f"05-defilement-pendant-calcul-{attempt}")
+    tap(jump)
     deadline=time.monotonic()+300
     while time.monotonic()<deadline:
         log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
@@ -610,8 +615,12 @@ def measure_chat(prefix=""):
         raise AssertionError("Response never became visible")
     assert "generation finished;" not in log, log
     measure_gesture(prefix+"06-defilement-pendant-reponse")
+    for attempt in (2,3):
+        tap(jump)
+        time.sleep(.45)
+        measure_gesture(prefix+f"06-defilement-pendant-reponse-{attempt}")
     log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
-    assert log.count("chat scrolled during inference")>=2, log
+    assert log.count("chat scrolled during inference")>=6, log
     assert "generation finished;" not in log, "No overlap with token generation"
     # Wait for the response to continue off screen, then rejoin the live chat.
     time.sleep(1)
