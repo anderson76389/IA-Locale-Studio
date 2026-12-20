@@ -52,21 +52,24 @@ final class ResponseBuffer {
     // Main-thread cursor over a single snapshot. No timer while waiting for
     // the model. A late frame or a new snapshot immediately catches up.
     private String batch="";
-    private int offset,step;
+    private int offset,slots;
     private long started;
     private final java.text.BreakIterator boundaries=
         java.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);
 
     boolean hasTail(){return offset<batch.length();}
 
-    String nextFrame(long nanos,boolean pace){
+    String nextFrame(long nanos,int intervalMs){
+        boolean pace=intervalMs>0;
         String fresh=take();
         if(fresh!=null){
             boolean behind=hasTail();
             batch=behind?batch.substring(offset)+fresh:fresh;
             offset=0;
             started=nanos;
-            step=Math.max(1,(batch.length()+6)/7);
+            // Spread a normal burst over its model interval. Dividing by a
+            // fixed chunk size used to leave a large gap for 8-12 characters.
+            slots=Math.min(11,Math.max(1,(intervalMs*60+500)/1000));
             // Do not pace a backlog after scrolling or resuming the app.
             pace=pace&&!behind&&batch.length()<=64;
             if(pace)boundaries.setText(batch);
@@ -74,8 +77,13 @@ final class ResponseBuffer {
         if(!hasTail())return null;
         long age=Math.max(0,nanos-started);
         int end=batch.length();
-        if(pace&&age<100_000_000L){
-            int target=Math.max(offset+step,(1+(int)(age/16_666_667L))*step);
+        if(pace&&age<intervalMs*1_000_000L){
+            int elapsedFrames=(int)((age+8_333_333L)/16_666_667L);
+            int frameCount=Math.min(slots,batch.length());
+            int target=(batch.length()*(elapsedFrames+1)+frameCount-1)/frameCount;
+            // Faster displays may tick twice per slot. Never submit the same
+            // text twice or exhaust the batch early on a 120 Hz phone.
+            if(target<=offset)return null;
             if(target<end){
                 // Don't reveal a partial emoji, combining mark or surrogate.
                 int boundary=boundaries.following(target-1);

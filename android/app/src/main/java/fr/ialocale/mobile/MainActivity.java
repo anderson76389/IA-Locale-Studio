@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private volatile boolean foreground;
     private volatile boolean streamAccepting;
-    private boolean paceResponse;
+    private int revealInterval;
     private long previewRevision;
     private ScrollView chatScroll;
     private boolean fingerOnChat,scrollLogged;
@@ -518,10 +518,10 @@ public final class MainActivity extends Activity {
         unreadOffscreen=!follow&&!liveAnswer.getLocalVisibleRect(visibleAnswer);
         if(unreadOffscreen)return;
         boolean firstPart=!activeStream.hasTail();
-        String chunk=activeStream.nextFrame(frameTime,paceResponse&&streamShown&&!fingerOnChat);
-        if(chunk==null)return;
-        if(constrainedCpu&&firstPart)reserveFrameNative(14);
+        String chunk=activeStream.nextFrame(frameTime,streamShown&&!fingerOnChat?revealInterval:0);
         if(activeStream.hasTail())signalStream();
+        if(chunk==null)return;
+        if(constrainedCpu&&firstPart)reserveFrameNative(8);
         int lines=liveAnswer.getLineCount();
         liveAnswer.append(chunk);
         if(!streamShown){
@@ -2604,7 +2604,7 @@ public final class MainActivity extends Activity {
         }
         if(buffer!=null){
             // Keep coarser single updates under battery / thermal pressure.
-            paceResponse=policy.snapshotMs<=180;
+            revealInterval=policy.snapshotMs<=180?policy.snapshotMs:0;
             motion.reset();scrollLogged=false;
             constrainedCpu=Runtime.getRuntime().availableProcessors()<=4;
             activeStream=buffer;
