@@ -387,11 +387,12 @@ public final class MainActivity extends Activity {
         question.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
         question.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
         question.setTextIsSelectable(true);
+        question.setLineSpacing(dp(2),1);
         question.setPadding(dp(16),dp(10),dp(16),dp(10));
         question.setBackground(MobileChrome.round(this,22,MobileChrome.SURFACE));
         LinearLayout.LayoutParams bubble=new LinearLayout.LayoutParams(-2,-2);
         bubble.gravity=android.view.Gravity.END;
-        bubble.setMargins(dp(34),dp(12),0,dp(6));
+        bubble.setMargins(dp(44),dp(16),0,dp(8));
         messages.addView(question,index,bubble);
         return question;
     }
@@ -422,9 +423,6 @@ public final class MainActivity extends Activity {
     }
 
     // Keep streaming plain. Enable selection and formatting on completion.
-    private void displayReply(TextView answer,String value){
-        displayReply(answer,value,formatReply(value));
-    }
     private static CharSequence formatReply(String value){
         if(!value.contains("```")&&!value.contains("#"))return value;
         android.text.SpannableStringBuilder out=new android.text.SpannableStringBuilder();
@@ -444,13 +442,16 @@ public final class MainActivity extends Activity {
 
     private void displayReply(TextView answer,String value,CharSequence formatted){
         answer.setTag(value);
+        if(!answer.isTextSelectable())answer.setTextIsSelectable(true);
         answer.setText(formatted);
         ((LinearLayout)answer.getParent()).getChildAt(1).setVisibility(View.VISIBLE);
     }
 
     private TextView addAnswer(String text,String question,int index){
+        return addAnswer(text,question,index,formatReply(text));
+    }
+    private TextView addAnswer(String text,String question,int index,CharSequence formatted){
         TextView answer=label("",chatSize());
-        if(!text.isEmpty())answer.setTextIsSelectable(true);
         answer.setLineSpacing(dp(4),1);
         answer.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
         answer.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
@@ -471,7 +472,7 @@ public final class MainActivity extends Activity {
             tools.addView(MobileChrome.icon(this,"refresh","Régénérer",false,v->composeAgain(question,true)),
                     new LinearLayout.LayoutParams(dp(48),dp(48)));
         messages.addView(turn,index);
-        if(!text.isEmpty())displayReply(answer,text);
+        if(!text.isEmpty())displayReply(answer,text,formatted);
         return answer;
     }
 
@@ -496,13 +497,16 @@ public final class MainActivity extends Activity {
         worker.execute(()->{
             try{
                 Conversations.Page page=conversations.page(selectedThread,before,CHAT_PAGE_SIZE);
+                // Parse long code blocks and headings off the UI thread, once per page.
+                java.util.ArrayList<CharSequence> formatted=new java.util.ArrayList<>(page.turns.size());
+                if(!mediaThread)for(Conversations.Turn turn:page.turns)formatted.add(formatReply(turn.answer));
                 ui.post(()->{
                     if(isDestroyed()||revision!=conversationRevision||!selectedThread.equals(thread))return;
                     int oldHeight=chatScroll.getChildAt(0).getHeight(),oldY=chatScroll.getScrollY();
-                    int index=0;
+                    int index=0,replyIndex=0;
                     for(Conversations.Turn turn:page.turns){
                         addQuestion(turn.prompt,index++);
-                        if(!mediaThread)addAnswer(turn.answer,turn.prompt,index++);
+                        if(!mediaThread)addAnswer(turn.answer,turn.prompt,index++,formatted.get(replyIndex++));
                     }
                     android.util.Log.d("ClaudeUI","history page size="+page.turns.size()+" older="+page.hasOlder);
                     if(!page.turns.isEmpty())oldestMessage=page.turns.get(0).id;
@@ -581,12 +585,14 @@ public final class MainActivity extends Activity {
             parkedStream=true;
             return;
         }
-        // Preserve consecutive vsyncs during normal delivery. Coalesce only
-        // when this frame already spent half a 60 Hz budget before delivery.
-        boolean compact=System.nanoTime()-frameTime>8_000_000L;
+        // Limit reflow on long paragraphs or a late frame. Scrolling and
+        // the cursor keep the display cadence independently of text layout.
+        boolean compact=System.nanoTime()-frameTime>8_000_000L
+                ||liveAnswer.length()>=1024;
         // Deliver unread text in one traversal after a gesture. New tokens
         // resume their normal cadence, even on high-refresh displays.
-        boolean pace=streamShown&&!fingerOnChat&&!catchUpStream;
+        boolean pace=streamShown&&!fingerOnChat&&!catchUpStream
+                &&android.animation.ValueAnimator.areAnimatorsEnabled();
         catchUpStream=false;
         String chunk=activeStream.nextFrame(frameTime,pace?revealInterval:0,compact);
         if(activeStream.hasTail())signalStream();
@@ -971,7 +977,7 @@ public final class MainActivity extends Activity {
         conversationTitle.setTextColor(MobileChrome.MUTED);
         conversationTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         conversationTitle.setPadding(dp(10),dp(4),dp(10),dp(4));
-        conversationTitle.setBackground(MobileChrome.round(this,16,MobileChrome.SURFACE));
+        conversationTitle.setTextSize(13);
         identity.addView(conversationTitle,new LinearLayout.LayoutParams(-2,-2));
         header.addView(identity,new LinearLayout.LayoutParams(0,dp(48),1));
         Button fresh=MobileChrome.icon(this,"compose","Nouvelle discussion",false,v->{
@@ -1072,7 +1078,7 @@ public final class MainActivity extends Activity {
             });
         scroll.setFillViewport(true);
         LinearLayout root = column();
-        root.setPadding(dp(12),dp(10),dp(12),dp(10));
+        root.setPadding(dp(16),dp(8),dp(16),dp(10));
         scroll.addView(root);
         FrameLayout readingPane=new FrameLayout(this);
         readingPane.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
@@ -1087,10 +1093,9 @@ public final class MainActivity extends Activity {
             if(activeStream!=null){catchUpStream=true;signalStream();}
         });
         newest.setVisibility(View.INVISIBLE);
-        MobileChrome.configure(newest,MobileChrome.CONTAINER_HIGH,MobileChrome.TEXT,24);
-        newest.setPadding(0,0,0,0);
+        MobileChrome.circle(newest,MobileChrome.light?Color.WHITE:MobileChrome.SURFACE,true);
         newest.setElevation(0);
-        FrameLayout.LayoutParams jumpParams=new FrameLayout.LayoutParams(dp(44),dp(44),
+        FrameLayout.LayoutParams jumpParams=new FrameLayout.LayoutParams(dp(48),dp(48),
             android.view.Gravity.CENTER_HORIZONTAL|android.view.Gravity.BOTTOM);
         jumpParams.bottomMargin=dp(6);
         readingPane.addView(newest,jumpParams);
@@ -1148,8 +1153,7 @@ public final class MainActivity extends Activity {
         pick=button("Importer un modèle GGUF",v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         download = button("Bibliothèque Hugging Face", v -> showCatalog());
         attachmentButton=MobileChrome.icon(this,"plus","Joindre un document, une image ou un audio",false,v->showAttachmentMenu());
-        MobileChrome.configure(attachmentButton,Color.TRANSPARENT,MobileChrome.TEXT,24);
-        attachmentButton.setPadding(0,0,0,0);
+        MobileChrome.circle(attachmentButton,MobileChrome.light?MobileChrome.SURFACE:MobileChrome.CONTAINER,false);
         speechAction = button("Modèle de transcription Vosk", v->{
             if(busy)return;
             File vocal=Attachments.speechModel(this);
@@ -1159,8 +1163,8 @@ public final class MainActivity extends Activity {
             }else{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");startActivityForResult(i,42);}
         });
         LinearLayout composer = column();
-        composer.setPadding(dp(8),dp(4),dp(8),dp(8));
-        GradientDrawable composerSurface=MobileChrome.round(this,27,MobileChrome.light?Color.WHITE:MobileChrome.SURFACE);
+        composer.setPadding(dp(6),dp(2),dp(6),dp(6));
+        GradientDrawable composerSurface=MobileChrome.round(this,29,MobileChrome.light?Color.WHITE:MobileChrome.SURFACE);
         if(MobileChrome.light||MobileChrome.BACKGROUND==Color.BLACK)
             composerSurface.setStroke(Math.max(1,dp(1)),MobileChrome.separatorColor());
         composer.setBackground(composerSurface);
@@ -1170,8 +1174,10 @@ public final class MainActivity extends Activity {
         prompt.setHintTextColor(MobileChrome.MUTED);
         prompt.setMinLines(1);
         prompt.setMaxLines(6);
-        prompt.setTextSize(16);
-        prompt.setPadding(dp(12),dp(12),dp(12),dp(12));
+        prompt.setTextSize(17);
+        prompt.setPadding(dp(14),dp(12),dp(14),dp(8));
+        prompt.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        prompt.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
         prompt.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6000)});
         prompt.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         prompt.setMinHeight(dp(48));
@@ -1214,7 +1220,7 @@ public final class MainActivity extends Activity {
             if(composerParams.leftMargin!=inset){
                 composerParams.setMargins(inset,dp(4),inset,0);
                 composer.setLayoutParams(composerParams);
-                root.setPadding(inset+dp(6),dp(10),inset+dp(6),dp(10));
+                root.setPadding(inset+dp(6),dp(8),inset+dp(6),dp(10));
             }
             int lines=b-t<dp(460)?2:b-t<dp(600)?4:6;
             if(prompt.getMaxLines()!=lines)prompt.setMaxLines(lines);
@@ -2360,7 +2366,7 @@ public final class MainActivity extends Activity {
         emblem.setColorFilter(MobileChrome.TEXT);
         emblem.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         emptyState.addView(emblem,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        welcomeTitle=label("",23);
+        welcomeTitle=label("",25);
         welcomeTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
         welcomeTitle.setLetterSpacing(-.025f);
         welcomeTitle.setGravity(android.view.Gravity.CENTER);
@@ -2382,9 +2388,31 @@ public final class MainActivity extends Activity {
             composeAgain(example,false);
         });
         MobileChrome.styleSuggestion(suggestion);
-        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,dp(48));
-        params.topMargin=dp(12);
-        emptyState.addView(suggestion,params);
+        // Let the two chips share a row only when both labels fit,
+        // including accessibility font scaling, icons and split screen.
+        LinearLayout ideas=new LinearLayout(this){
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                int width=MeasureSpec.getSize(widthSpec);
+                int needed=dp(12);
+                for(int i=0;i<getChildCount();i++){
+                    Button chip=(Button)getChildAt(i);
+                    needed+=chip.getCompoundPaddingLeft()+chip.getCompoundPaddingRight()
+                        +(int)Math.ceil(chip.getPaint().measureText(chip.getText().toString()));
+                }
+                boolean stacked=needed>width;
+                int axis=stacked?VERTICAL:HORIZONTAL;
+                if(axis!=getOrientation()){
+                    setOrientation(axis);
+                    LinearLayout.LayoutParams gap=(LinearLayout.LayoutParams)getChildAt(1).getLayoutParams();
+                    gap.setMarginStart(stacked?0:dp(8));
+                    gap.topMargin=stacked?dp(8):0;
+                }
+                super.onMeasure(widthSpec,heightSpec);
+            }
+        };
+        ideas.setGravity(android.view.Gravity.CENTER);
+        ideas.setPadding(0,dp(18),0,0);
+        ideas.addView(suggestion,new LinearLayout.LayoutParams(-2,-2));
         alternative=button("",v->{
             String[] prompts={"Aide-moi à organiser ma semaine. Demande-moi mes priorités.",
                 "Explique-moi pas à pas ce code : ","Un portrait au fusain sur papier crème, lumière douce.",
@@ -2393,9 +2421,10 @@ public final class MainActivity extends Activity {
             composeAgain(prompts[SwipeNavigation.index(workshop)],false);
         });
         MobileChrome.styleSuggestion(alternative);
-        LinearLayout.LayoutParams next=new LinearLayout.LayoutParams(-2,dp(48));
-        next.topMargin=dp(8);
-        emptyState.addView(alternative,next);
+        LinearLayout.LayoutParams next=new LinearLayout.LayoutParams(-2,-2);
+        next.setMarginStart(dp(8));
+        ideas.addView(alternative,next);
+        emptyState.addView(ideas,new LinearLayout.LayoutParams(-1,-2));
         return emptyState;
     }
 
@@ -2424,7 +2453,8 @@ public final class MainActivity extends Activity {
             MobileChrome.leading(suggestion,glyphs[index],MobileChrome.light?0xff137b57:0xff78d3ad,18);
             MobileChrome.leading(alternative,others[index],MobileChrome.light?0xff2868af:0xff89bafb,18);
         }
-        welcomeDetail.setText(model==null?"Choisis un modèle dans la barre du bas":"IA locale sur cet appareil");
+        welcomeDetail.setVisibility(model==null?View.VISIBLE:View.GONE);
+        welcomeDetail.setText("Choisis un modèle dans la barre du bas");
     }
 
     private LinearLayout createWorkshopBar() {
@@ -2784,7 +2814,6 @@ public final class MainActivity extends Activity {
                     endStream();
                     if(!test){
                         thread=nextThread;
-                        pendingAnswer.setTextIsSelectable(true);
                         displayReply(pendingAnswer,answer,formatted);
                         submittedDraft="";
                     }else output.setText(answer);

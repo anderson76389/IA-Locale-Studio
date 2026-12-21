@@ -29,10 +29,11 @@ target_link_libraries(ialocale PRIVATE llama log)
 
 # Only the CPU type table references our dispatcher. Keep upstream's
 # original symbol intact for the startup parity check and fallback.
-target_sources(ggml-cpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/q4_dot.c")
+target_sources(ggml-cpu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/q4_dot.c" "${CMAKE_CURRENT_SOURCE_DIR}/q6_dot.c")
 set_property(SOURCE "${llama_cpp_SOURCE_DIR}/ggml/src/ggml-cpu/ggml-cpu.c"
     TARGET_DIRECTORY ggml-cpu APPEND PROPERTY COMPILE_DEFINITIONS
-    ggml_vec_dot_q4_K_q8_K=studio_dot_q4)
+    ggml_vec_dot_q4_K_q8_K=studio_dot_q4
+    ggml_vec_dot_q6_K_q8_K=studio_dot_q6)
 
 if(ANDROID AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     foreach(engine IN ITEMS ggml-base ggml-cpu ggml llama ialocale)
