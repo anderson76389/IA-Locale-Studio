@@ -525,7 +525,7 @@ body:is([data-kind=image],[data-kind=video],[data-kind=musique]) .welcome-mark{d
 .tools details[open] summary,.tools summary:hover{background:var(--accent-bg);color:var(--ink)}
 #models{color:var(--ink);font-weight:500}
 #refresh{color:var(--muted)}
-#examples button{border:1px solid var(--border);gap:8px}
+#examples button{border:1px solid var(--hairline);gap:9px;color:var(--ink);font-weight:450}
 #examples svg,.message-actions svg,#turn-actions svg{height:17px;width:17px}
 #examples button:first-child svg{color:var(--icon-green)}
 #examples button:nth-child(2) svg{color:var(--icon-blue)}
@@ -725,18 +725,23 @@ body:is([data-kind=image],[data-kind=video],[data-kind=musique]) .welcome-mark{d
 @media(min-width:761px){
  :root #tabs{width:min(96%,560px);margin-inline:auto;padding:3px;gap:0}
  #tabs button{font-size:14px;min-height:38px}
- body:not(.has-messages) #heading{font-size:clamp(26px,2.4vw,32px);font-weight:500;letter-spacing:-.045em}
- #ideas .welcome-mark{width:42px;height:42px}
+ body:not(.has-messages) #heading{font-size:clamp(26px,2.4vw,32px);font-weight:500;letter-spacing:-.035em}
+ #ideas .welcome-mark{width:36px;height:36px}
  #generate-form .writer{padding:8px 12px 11px}
  #generate-form #prompt{min-height:51px;font-size:17px;line-height:1.45}
  #examples button{font-size:14px;min-height:42px}
 }
-#generate-form .writer{border:1px solid var(--hairline);box-shadow:0 2px 12px #0000000a}
+#generate-form .writer{border:1px solid var(--hairline);box-shadow:0 2px 6px #00000009,0 8px 22px #00000006}
 #generate-form .writer:focus-within{border-color:color-mix(in srgb,var(--ink) 32%,transparent)}
 #generate-form #attachments summary{background:color-mix(in srgb,var(--ink) 7%,transparent)}
 #generate-form #attachments summary:hover{background:var(--accent-bg)}
-#feed .question,#waiting-question{border-radius:22px;background:var(--panel);line-height:1.55;max-width:min(86%,620px)}
-#feed .answer,#feed #result{line-height:1.7;letter-spacing:.002em}
+#feed .question,#waiting-question{border-radius:22px;background:var(--panel);line-height:1.55;max-width:min(82%,600px)}
+#feed .answer,#feed #result{line-height:1.65;letter-spacing:.002em}
+#feed :is(.answer,#result) :is(h1,h2,h3){line-height:1.3;letter-spacing:-.02em;margin:1.25em 0 .45em}
+#feed :is(.answer,#result) :is(h1,h2,h3):first-child{margin-top:0}
+#feed :is(.answer,#result) :is(ul,ol){padding-inline-start:1.5em}
+#feed :is(.answer,#result) li+li{margin-top:.35em}
+#feed :is(.answer,#result) :not(pre)>code{background:var(--panel);border-radius:5px;padding:.1em .3em}
 #feed .answer{margin-bottom:26px}
 #feed #turn-actions,#feed .message-actions{margin-top:5px}
 #feed .snippet{padding:16px;scrollbar-width:thin}

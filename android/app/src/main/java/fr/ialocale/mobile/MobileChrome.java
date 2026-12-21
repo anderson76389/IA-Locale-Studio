@@ -57,6 +57,15 @@ final class MobileChrome {
         b.setElevation(0);
         b.setBackground(ripple(b.getContext(),color,radius));
     }
+    // Keep a full 48dp touch target around a smaller visual control.
+    static void circle(Button button,int fill){
+        Context c=button.getContext();
+        GradientDrawable face=round(c,24,fill);
+        Drawable press=new RippleDrawable(ColorStateList.valueOf(
+                fill==TEXT?(light?0x33ffffff:0x24000000):rippleColor()),face,round(c,24,Color.WHITE));
+        button.setBackground(new android.graphics.drawable.InsetDrawable(press,dp(c,4)));
+        button.setPadding(0,0,0,0);
+    }
     static void styleSuggestion(Button button){
         configure(button,Color.TRANSPARENT,TEXT,24);
         button.setTextSize(14);
@@ -73,6 +82,7 @@ final class MobileChrome {
         int ink=inverse?BACKGROUND:primary?ON_PRIMARY:TEXT;
         Button b=new Icon(c,glyph,ink);
         configure(b,inverse?TEXT:primary?PRIMARY:Color.TRANSPARENT,ink,26);
+        if(inverse)circle(b,TEXT);
         b.setTooltipText(description);
         b.setPadding(0,0,0,0);
         b.setContentDescription(description);
@@ -161,8 +171,9 @@ final class MobileChrome {
             action="copy".equals(glyph)||"edit".equals(glyph)||"refresh".equals(glyph)||"latest".equals(glyph);
         }
         @Override protected void onDraw(Canvas canvas){
-            super.onDraw(canvas);
-            int side=dp(getContext(),24),x=(getWidth()-side)/2,y=(getHeight()-side)/2;
+            // The button background and ripple are drawn by View. These
+            // controls have no label layout, only an accessible description.
+            int side=dp(getContext(),action?20:24),x=(getWidth()-side)/2,y=(getHeight()-side)/2;
             if(action&&isEnabled()&&side>0&&side<=128){
                 if(cached==null||cached.getWidth()!=side){
                     String key=symbol.glyph+":"+symbol.ink+":"+side;

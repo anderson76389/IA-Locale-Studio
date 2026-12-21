@@ -26,10 +26,12 @@ def view():
             if node.get("package") == PACKAGE and (node.get("text") or node.get("content-desc"))}
 
 
-def wait_visible(*labels, timeout=35):
+def wait_visible(*labels, timeout=35, startup=False):
     deadline=time.monotonic()+timeout
     while time.monotonic()<deadline:
         nodes=view()
+        if startup and not nodes:
+            recover_launcher_anr()
         if all(label in nodes for label in labels):
             return nodes
         time.sleep(0.25)
@@ -163,6 +165,24 @@ def report_failure(exc_type,exc_value,tb):
         pass
     sys.__excepthook__(exc_type,exc_value,tb)
 
+def recover_launcher_anr():
+    # A cold Google APIs image can put a Pixel Launcher ANR over the
+    # freshly launched activity. Only acknowledge that exact system
+    # window, only on the disposable CI emulator. Never dismiss app ANRs.
+    if os.environ.get("GITHUB_ACTIONS")!="true" or not any(
+            adb("shell","getprop",key).strip()=="1" for key in ("ro.kernel.qemu","ro.boot.qemu")):
+        return
+    launcher="com.google.android.apps.nexuslauncher"
+    for _ in range(3):
+        windows=adb("shell","dumpsys","window")
+        focus=next((line for line in windows.splitlines() if "mCurrentFocus=" in line),"")
+        if "Application Not Responding: "+launcher+"}" not in focus:
+            return
+        print("CI: Pixel Launcher ANR on emulator startup",flush=True)
+        adb("shell","am","force-stop",launcher)
+        time.sleep(2)
+
+
 sys.excepthook=report_failure
 adb("install", sys.argv[1])
 adb("logcat","-c")
@@ -170,7 +190,7 @@ launch = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{PACKAGE}/.MainActivity")
 assert "Status: ok" in launch, launch
 print("Activity start:",launch,flush=True)
-first=wait_visible("Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement",timeout=45)
+first=wait_visible("Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement",timeout=45,startup=True)
 require_visible(first,"Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
 capture("00-demarrage")
 print("PASS: cold launch and all native chat controls visible",flush=True)
@@ -638,6 +658,8 @@ def measure_chat(prefix=""):
     log=adb("logcat","-d","-s","ClaudeNative:D","ClaudeUI:D")
     if not prefix:
         assert "Q4_K kernel: verified SIMD" in log,log
+        assert "Q6_K kernel: verified SIMD" in log,log
+        assert "Small blocks: Q5_0=1 Q8_0=1" in log,log
     assert "chat scrolled during inference" in log, log
     assert "generation finished;" not in log, "Model finished before the end of the swipe"
     # Scroll again during actual token delivery, separately from model prefill.
@@ -727,23 +749,42 @@ def measure_chat(prefix=""):
     print("PASS : défilement pendant le calcul, reprise du flux et retour à la réponse",flush=True)
 
 
+def benchmark_reply():
+    # The disposable emulator contains only start_fixture()'s synthetic chat.
+    # After force-stop, copy its database and any WAL together to read the
+    # exact answer independently of UI truncation, spans and screen size.
+    adb("shell","am","force-stop",PACKAGE)
+    with tempfile.TemporaryDirectory() as tmp:
+        names=private("ls","databases").splitlines()
+        for name in ("discussions.db","discussions.db-wal"):
+            if name in names:
+                data=subprocess.check_output(["adb","exec-out","run-as",PACKAGE,"cat","databases/"+name],timeout=30)
+                (Path(tmp)/name).write_bytes(data)
+        with sqlite3.connect(Path(tmp)/"discussions.db") as db:
+            row=db.execute("SELECT answer FROM turns WHERE thread=? AND id>53 ORDER BY id LIMIT 1",
+                           ("ci-long-history",)).fetchone()
+            assert row and row[0], "Missing synthetic benchmark answer"
+            return row[0]
+
+
 def compare_release():
     # The disposable CI emulator is the only supported target for APK swaps.
     # Reuse the production upgrade fixture when available. The first paired
-    # PR run uses the published 1.1.4 APK, pinned to its release digest.
+    # PR run uses the published 1.1.5 APK, pinned to its release digest.
     if os.environ.get("GITHUB_ACTIONS")!="true":return
     if not any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
         raise RuntimeError("Comparison requires the CI emulator")
     runner=Path(os.environ["RUNNER_TEMP"])
     previous=runner/"previous-claude"/"IA-Locale-Studio.apk"
     if not previous.exists():
-        if Path("VERSION").read_text().strip()!="1.1.5":return
-        previous=runner/"compare-1.1.4.apk"
+        if Path("VERSION").read_text().strip()!="1.1.6":return
+        previous=runner/"compare-1.1.5.apk"
         subprocess.run(["curl","-fsSL","--retry","2","--max-time","120",
-            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.4/IA-Locale-Studio.apk",
+            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.5/IA-Locale-Studio.apk",
             "-o",str(previous)],check=True)
-        if hashlib.sha256(previous.read_bytes()).hexdigest()!="1c86b5e1750337e2f7fbc6f36e5ac995aa326fd8bd2f5da502897655c6707709":
+        if hashlib.sha256(previous.read_bytes()).hexdigest()!="439c58d2844addd2f239c1dec20a5d96de8e4d2d2875591d22d601af0961086c":
             raise RuntimeError("Unexpected baseline APK")
+    candidate_answer=benchmark_reply()
     # Transfer only the verified public GGUF. No copy of app preferences,
     # databases, credentials or user documents is needed.
     adb("shell","am","force-stop",PACKAGE)
@@ -763,6 +804,9 @@ def compare_release():
         put("shared_prefs/MainActivity.xml",b'<map><string name="model">benchmark.gguf</string>'
             b'<string name="name-benchmark.gguf">SmolLM2-135M-Instruct</string></map>')
         measure_chat("reference-")
+        assert benchmark_reply()==candidate_answer, "Generated answers differ"
+        assert measurements["generation"]["tokens"]==measurements["reference-generation"]["tokens"]
+        print("PASS : réponse complète et nombre de tokens identiques",flush=True)
         assert measurements["generation"]["prompt_tokens"]==measurements["reference-generation"]["prompt_tokens"], "Different prompt sizes"
     finally:
         adb("uninstall",PACKAGE)
