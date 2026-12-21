@@ -50,6 +50,9 @@ public final class MainActivity extends Activity {
         if(motion.moved(now))reserveFrameNative(90);
         if(!scrollPending){
             scrollPending=true;
+            // Do not pay for a pending reveal on the first frame of a
+            // gesture. resumeAfterScroll drains the retained text.
+            if(streamScheduled.getAndSet(false))frames.removeFrameCallback(streamTick);
             if(replyCursor!=null)replyCursor.hide();
             ui.postDelayed(resumeAfterScroll,motion.delay(now));
         }
@@ -1004,16 +1007,24 @@ public final class MainActivity extends Activity {
         modelLabel.setSingleLine();
         modelLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         ScrollView scroll = new ScrollView(this){
+            private float downY;
+            private final int touchSlop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
             // Selectable children can consume DOWN. Observe dispatch without
             // stealing selection, clicks, nested scrolling or CANCEL.
             @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
                 int action=event.getActionMasked();
                 if(action==android.view.MotionEvent.ACTION_DOWN){
                     scrollLogged=false;
+                    downY=event.getY();
                     motion.releasePin();
                     fingerOnChat=true;scrollEpoch++;clearFollow();
                     prioritizeScroll();
                 }
+                // Renew before child dispatch, including the first MOVE
+                // after a long press. Scroll changes still cover flings.
+                if(action==android.view.MotionEvent.ACTION_MOVE&&fingerOnChat
+                        &&!scrollPending&&activeStream!=null
+                        &&Math.abs(event.getY()-downY)>touchSlop)prioritizeScroll();
                 boolean handled=super.dispatchTouchEvent(event);
                 if(!handled||action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL)
                     fingerOnChat=false;
@@ -1092,7 +1103,7 @@ public final class MainActivity extends Activity {
             if(activeStream!=null){catchUpStream=true;signalStream();}
         });
         newest.setVisibility(View.INVISIBLE);
-        MobileChrome.circle(newest,MobileChrome.light?Color.WHITE:MobileChrome.SURFACE,true);
+        MobileChrome.circle(newest,MobileChrome.CONTAINER_HIGH);
         newest.setElevation(0);
         FrameLayout.LayoutParams jumpParams=new FrameLayout.LayoutParams(dp(48),dp(48),
             android.view.Gravity.CENTER_HORIZONTAL|android.view.Gravity.BOTTOM);
@@ -1152,7 +1163,7 @@ public final class MainActivity extends Activity {
         pick=button("Importer un modèle GGUF",v->{if(busy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);});
         download = button("Bibliothèque Hugging Face", v -> showCatalog());
         attachmentButton=MobileChrome.icon(this,"plus","Joindre un document, une image ou un audio",false,v->showAttachmentMenu());
-        MobileChrome.circle(attachmentButton,MobileChrome.light?MobileChrome.SURFACE:MobileChrome.CONTAINER,false);
+        MobileChrome.circle(attachmentButton,MobileChrome.light?MobileChrome.SURFACE:MobileChrome.CONTAINER);
         speechAction = button("Modèle de transcription Vosk", v->{
             if(busy)return;
             File vocal=Attachments.speechModel(this);

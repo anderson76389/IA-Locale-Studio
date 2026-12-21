@@ -58,10 +58,9 @@ final class MobileChrome {
         b.setBackground(ripple(b.getContext(),color,radius));
     }
     // Keep a full 48dp touch target around a smaller visual control.
-    static void circle(Button button,int fill,boolean outline){
+    static void circle(Button button,int fill){
         Context c=button.getContext();
         GradientDrawable face=round(c,24,fill);
-        if(outline)face.setStroke(Math.max(1,dp(c,1)),separatorColor());
         Drawable press=new RippleDrawable(ColorStateList.valueOf(
                 fill==TEXT?(light?0x33ffffff:0x24000000):rippleColor()),face,round(c,24,Color.WHITE));
         button.setBackground(new android.graphics.drawable.InsetDrawable(press,dp(c,4)));
@@ -83,7 +82,7 @@ final class MobileChrome {
         int ink=inverse?BACKGROUND:primary?ON_PRIMARY:TEXT;
         Button b=new Icon(c,glyph,ink);
         configure(b,inverse?TEXT:primary?PRIMARY:Color.TRANSPARENT,ink,26);
-        if(inverse)circle(b,TEXT,false);
+        if(inverse)circle(b,TEXT);
         b.setTooltipText(description);
         b.setPadding(0,0,0,0);
         b.setContentDescription(description);

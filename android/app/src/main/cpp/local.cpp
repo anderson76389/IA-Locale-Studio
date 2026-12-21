@@ -37,13 +37,11 @@ struct FrameBudget {
     if(!frame_until.load(std::memory_order_relaxed))return;
     auto now=monotonic_ms();
     if(now<resume_until)return;
-    // Sleep until the end of the gesture reservation or cancellation, not
-    // every 3 ms. Merge overlapping input hints but always leave time for
-    // inference to progress during sustained scrolling.
-    // Stay out of the way through a typical drag and its fling. These
-    // are ceilings, not sleeps: a single hint expires in at most 90 ms.
-    // Even an unbroken succession of gestures leaves compute windows.
-    const auto limit=now+(streaming?400:480);
+    // A long drag used to wake the decoder several times mid-gesture.
+    // Wait only while input keeps renewing the short reservation (90 ms
+    // maximum per hint). Cap the chain so continuous scrolling still
+    // allows inference to advance. Cancellation wakes us immediately.
+    const auto limit=now+1500;
     std::unique_lock<std::mutex> lock(pause_mutex);
     while(now<limit&&!stopped.load()){
       auto deadline=std::min(limit,frame_until.exchange(0,std::memory_order_relaxed));
