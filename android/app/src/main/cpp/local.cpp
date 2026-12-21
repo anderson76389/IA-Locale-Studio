@@ -16,6 +16,7 @@
 #include "ggml-cpu.h"
 extern "C" int studio_init_q4(void);
 extern "C" int studio_init_q6(void);
+extern "C" int studio_init_small(void);
 static std::atomic<bool> stopped{false};
 // Only the inference worker sleeps. The UI publishes a short-lived hint,
 // never waits on the model lock and never interrupts a decode.
@@ -42,7 +43,7 @@ struct FrameBudget {
     // Stay out of the way through a typical drag and its fling. These
     // are ceilings, not sleeps: a single hint expires in at most 90 ms.
     // Even an unbroken succession of gestures leaves compute windows.
-    const auto limit=now+(streaming?800:960);
+    const auto limit=now+(streaming?400:480);
     std::unique_lock<std::mutex> lock(pause_mutex);
     while(now<limit&&!stopped.load()){
       auto deadline=std::min(limit,frame_until.exchange(0,std::memory_order_relaxed));
@@ -92,6 +93,8 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_fr_ialocale_mobile_MainActivity_gen
       ggml_cpu_init();
       const bool packed=studio_init_q4()!=0;
       const bool packed6=studio_init_q6()!=0;
+      int small=studio_init_small();
+      __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","Small blocks: Q5_0=%d Q8_0=%d",small&1,small>>1);
       __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","Q6_K kernel: %s",packed6?"verified SIMD":"ggml");
       __android_log_print(ANDROID_LOG_DEBUG,"ClaudeNative","Q4_K kernel: %s",packed?"verified SIMD":"ggml");
     });

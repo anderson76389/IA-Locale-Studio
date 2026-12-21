@@ -659,6 +659,7 @@ def measure_chat(prefix=""):
     if not prefix:
         assert "Q4_K kernel: verified SIMD" in log,log
         assert "Q6_K kernel: verified SIMD" in log,log
+        assert "Small blocks: Q5_0=1 Q8_0=1" in log,log
     assert "chat scrolled during inference" in log, log
     assert "generation finished;" not in log, "Model finished before the end of the swipe"
     # Scroll again during actual token delivery, separately from model prefill.

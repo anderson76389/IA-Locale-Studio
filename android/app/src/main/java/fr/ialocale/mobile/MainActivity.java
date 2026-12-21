@@ -591,8 +591,7 @@ public final class MainActivity extends Activity {
                 ||liveAnswer.length()>=1024;
         // Deliver unread text in one traversal after a gesture. New tokens
         // resume their normal cadence, even on high-refresh displays.
-        boolean pace=streamShown&&!fingerOnChat&&!catchUpStream
-                &&android.animation.ValueAnimator.areAnimatorsEnabled();
+        boolean pace=streamShown&&!fingerOnChat&&!catchUpStream;
         catchUpStream=false;
         String chunk=activeStream.nextFrame(frameTime,pace?revealInterval:0,compact);
         if(activeStream.hasTail())signalStream();
