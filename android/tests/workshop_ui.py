@@ -26,10 +26,12 @@ def view():
             if node.get("package") == PACKAGE and (node.get("text") or node.get("content-desc"))}
 
 
-def wait_visible(*labels, timeout=35):
+def wait_visible(*labels, timeout=35, startup=False):
     deadline=time.monotonic()+timeout
     while time.monotonic()<deadline:
         nodes=view()
+        if startup and not nodes:
+            recover_launcher_anr()
         if all(label in nodes for label in labels):
             return nodes
         time.sleep(0.25)
@@ -163,6 +165,24 @@ def report_failure(exc_type,exc_value,tb):
         pass
     sys.__excepthook__(exc_type,exc_value,tb)
 
+def recover_launcher_anr():
+    # A cold Google APIs image can put a Pixel Launcher ANR over the
+    # freshly launched activity. Only acknowledge that exact system
+    # window, only on the disposable CI emulator. Never dismiss app ANRs.
+    if os.environ.get("GITHUB_ACTIONS")!="true" or not any(
+            adb("shell","getprop",key).strip()=="1" for key in ("ro.kernel.qemu","ro.boot.qemu")):
+        return
+    launcher="com.google.android.apps.nexuslauncher"
+    for _ in range(3):
+        windows=adb("shell","dumpsys","window")
+        focus=next((line for line in windows.splitlines() if "mCurrentFocus=" in line),"")
+        if "Application Not Responding: "+launcher+"}" not in focus:
+            return
+        print("CI: Pixel Launcher ANR on emulator startup",flush=True)
+        adb("shell","am","force-stop",launcher)
+        time.sleep(2)
+
+
 sys.excepthook=report_failure
 adb("install", sys.argv[1])
 adb("logcat","-c")
@@ -170,7 +190,7 @@ launch = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
     "-c", "android.intent.category.LAUNCHER", "-f", "0x10200000", "-n", f"{PACKAGE}/.MainActivity")
 assert "Status: ok" in launch, launch
 print("Activity start:",launch,flush=True)
-first=wait_visible("Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement",timeout=45)
+first=wait_visible("Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement",timeout=45,startup=True)
 require_visible(first,"Claude","Historique","Nouvelle discussion","Choisir un modèle ▾","Générer localement")
 capture("00-demarrage")
 print("PASS: cold launch and all native chat controls visible",flush=True)
