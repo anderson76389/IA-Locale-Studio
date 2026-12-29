@@ -19,7 +19,7 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - name: Lire la version commune
@@ -193,14 +193,25 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Installer l’APK et tester les ateliers sur Android
+      - name: Préparer une voix et un modèle vocal pour tester la transcription
+        shell: bash
+        run: |
+          : > "$RUNNER_TEMP/speech-files"
+          if sudo apt-get install -y -qq espeak-ng >/dev/null &&
+             curl -fsSL --retry 3 --max-time 180 -o "$RUNNER_TEMP/vosk.zip" https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip; then
+            espeak-ng -v en-us -s 120 -g 12 -w "$RUNNER_TEMP/voix.wav" "one two three four five six seven"
+            echo "$RUNNER_TEMP/vosk.zip $RUNNER_TEMP/voix.wav" > "$RUNNER_TEMP/speech-files"
+          else
+            echo "::warning::Modèle vocal indisponible : transcription non testée."
+          fi
+      - name: Installer l’APK et tester les réglages puis les ateliers sur Android
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "${TEST_VERSION}"; } && { [ ! -f "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" ] || python3 android/tests/production_upgrade.py "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" dist/IA-Locale-Studio.apk; }
+          script: python3 android/tests/effects_ui.py dist/IA-Locale-Studio.apk $(cat "$RUNNER_TEMP/speech-files") && python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "${TEST_VERSION}"; } && { [ ! -f "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" ] || python3 android/tests/production_upgrade.py "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" dist/IA-Locale-Studio.apk; }
       - name: Conserver les captures réelles de l’interface
         if: always()
         uses: actions/upload-artifact@v4

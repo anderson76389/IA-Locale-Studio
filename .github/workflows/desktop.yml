@@ -137,7 +137,9 @@ jobs:
         env:
           NO_PROXY: 127.0.0.1,localhost
           PYTHONUTF8: "1"
-        run: python desktop/ui_test.py "dist/${{ matrix.binary }}"
+        run: |
+          python desktop/ui_test.py "dist/${{ matrix.binary }}"
+          python desktop/effects_test.py "dist/${{ matrix.binary }}"
       - uses: actions/upload-artifact@v4
         with:
           name: IA-Locale-Studio-${{ matrix.platform }}

@@ -300,9 +300,9 @@ def run():
                 expect(page.locator('#generate')).to_be_disabled()
                 start_y=page.locator('#prompt').bounding_box()['y']
                 page.click('#attachments summary')
-                expect(page.locator('#attachment')).to_be_visible()
+                expect(page.locator('[data-attach]').first).to_be_visible()
                 page.click('#text-settings summary')
-                expect(page.locator('#attachment')).to_be_hidden()
+                expect(page.locator('[data-attach]').first).to_be_hidden()
                 expect(page.locator('#context')).to_be_visible()
                 assert abs(page.locator('#prompt').bounding_box()['y']-start_y)<1
                 page.keyboard.press('Escape')
