@@ -97,6 +97,12 @@ def main():
             api="http://127.0.0.1:14442/api/"
             token=ready(api+"session",processes[-1])["token"]
             graph=workflow(api,token,a.kind)
+            if a.kind=="video":
+                # A 4-core CPU needs 7 minutes per step: 30 steps exceed the
+                # Studio limit of two hours. Only the step count changes.
+                sampler=next(n for n in graph.values() if n["class_type"]=="KSampler")
+                print(f"Vidéo : 8 étapes au lieu de {sampler['inputs']['steps']} sur processeur",flush=True)
+                sampler["inputs"]["steps"]=8
             start=time.monotonic()
             request(api+"generate",{"kind":a.kind,"prompt":PROMPTS[a.kind],"workflow":graph,"trusted":True},token)
             # Studio itself stops a generation after two hours.
