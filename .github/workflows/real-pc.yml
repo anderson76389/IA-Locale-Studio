@@ -46,3 +46,50 @@ jobs:
         if: failure()
         run: |
           Get-ChildItem *-validation.log | ForEach-Object { Get-Content $_ -Tail 100 }
+  presets:
+    name: Modèles prévus · ${{ matrix.kind }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [image, video, musique]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compiler le Studio Linux
+        working-directory: desktop
+        run: go build -o ../studio .
+      - name: Réserver de la mémoire d’échange
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo fallocate -l 20G /studio-swap
+          sudo chmod 600 /studio-swap
+          sudo mkswap /studio-swap
+          sudo swapon /studio-swap
+          free -g
+          df -h /
+      - name: Installer ComfyUI et PyTorch CPU
+        run: |
+          git clone -q --depth 1 --branch v0.50.0 https://github.com/Comfy-Org/ComfyUI.git ComfyUI
+          python -m pip install -q torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -q -r ComfyUI/requirements.txt av pillow numpy
+      - name: Générer avec le modèle prévu par le Studio
+        run: python tests/engines/presets.py ${{ matrix.kind }} --studio studio --comfy ComfyUI --results resultats
+      - name: Diagnostic de ComfyUI
+        if: failure()
+        run: tail -n 80 resultats/comfy.log
+      - name: Conserver la création
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: creation-${{ matrix.kind }}
+          path: resultats/
+          if-no-files-found: warn
+          retention-days: 30

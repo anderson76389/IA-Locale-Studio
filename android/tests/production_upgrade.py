@@ -3,6 +3,7 @@ import pathlib
 import subprocess
 import sys
 import time
+from app_data import assert_not_debuggable, private, private_folder, read_private, write_private
 PKG="fr.ialocale.mobile"
 old,new=map(pathlib.Path,sys.argv[1:3])
 def adb(*args,timeout=120):
@@ -32,20 +33,21 @@ while time.monotonic()<deadline:
 else:raise AssertionError("Previous production history button not found")
 for _ in range(80):
     try:
-        if "discussions.db" in adb("shell","run-as",PKG,"ls","databases"):break
+        if "discussions.db" in private("ls","databases"):break
     except subprocess.CalledProcessError:pass
     time.sleep(.5)
 else:raise AssertionError("Previous production app did not create its database")
 adb("shell","am","force-stop",PKG)
 def database_bytes():
-    return subprocess.check_output(["adb","exec-out","run-as",PKG,"cat","databases/discussions.db"],timeout=35)
+    return read_private("databases/discussions.db")
 previous_db=database_bytes()
 assert previous_db.startswith(b"SQLite format 3\x00"),"Invalid prior database"
-# Android may not have created Context.getFilesDir() yet; use the app UID.
-adb("shell","run-as",PKG,"mkdir","-p","files")
-subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > files/production-upgrade-sentinel.txt'"],input=b"official-release-data-preserved",check=True,timeout=35)
+# Android may not have created Context.getFilesDir() yet.
+private_folder("files")
+write_private("files/production-upgrade-sentinel.txt",b"official-release-data-preserved")
 assert "Success" in adb("install","-r",str(new))
-assert adb("shell","run-as",PKG,"cat","files/production-upgrade-sentinel.txt").strip()=="official-release-data-preserved"
+assert private("cat","files/production-upgrade-sentinel.txt").strip()=="official-release-data-preserved"
 assert database_bytes()==previous_db,"SQLite database changed or lost during APK replacement"
 assert "Status: ok" in adb("shell","am","start","-W","-n",f"{PKG}/.MainActivity")
+assert_not_debuggable()
 print("PASS: actual previous production APK upgraded in-place; private data and SQLite database preserved",flush=True)
