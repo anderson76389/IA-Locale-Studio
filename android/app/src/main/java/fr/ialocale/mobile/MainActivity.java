@@ -2373,7 +2373,6 @@ public final class MainActivity extends Activity {
         emptyState.setPadding(dp(8),dp(20),dp(8),dp(20));
         ImageView emblem=new ImageView(this);
         emblem.setImageResource(R.drawable.welcome_mark);
-        emblem.setColorFilter(MobileChrome.TEXT);
         emblem.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         emptyState.addView(emblem,new LinearLayout.LayoutParams(dp(48),dp(48)));
         welcomeTitle=label("",25);

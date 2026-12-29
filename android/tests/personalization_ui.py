@@ -7,6 +7,7 @@ from pathlib import Path
 import urllib.request
 import urllib.error
 import xml.etree.ElementTree as ET
+from app_data import private
 
 PKG="fr.ialocale.mobile"
 def adb(*args,timeout=45):
@@ -64,10 +65,10 @@ def capture(name):
 def verify_theme(theme):
     end=time.monotonic()+15
     while time.monotonic()<end:
-        files=adb("shell","run-as",PKG,"ls","shared_prefs").splitlines()
+        files=private("ls","shared_prefs").splitlines()
         for f in files:
             if not f.endswith(".xml"):continue
-            xml=adb("shell","run-as",PKG,"cat","shared_prefs/"+f.strip())
+            xml=private("cat","shared_prefs/"+f.strip())
             try:root=ET.fromstring(xml)
             except ET.ParseError:continue
             value=root.find("string[@name='theme']")

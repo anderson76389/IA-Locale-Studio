@@ -10,6 +10,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from personalization_ui import scroll_find, check_themes, check_webui
+from app_data import assert_not_debuggable, private, private_folder, read_private, write_private
 
 PACKAGE = "fr.ialocale.mobile"
 DUMP = "/sdcard/ia-workshops.xml"
@@ -361,17 +362,17 @@ tap(perf["Mode de calcul"])
 tap(wait_visible("Économie — moins de consommation")["Économie — moins de consommation"])
 wait_visible("Mode de calcul","Tester hors ligne")
 # The saved preference must survive leaving/reopening the settings.
-assert re.search(r'<string name="performance-mode">eco</string>',adb("shell","run-as",PACKAGE,"cat","shared_prefs/MainActivity.xml"))
+assert re.search(r'<string name="performance-mode">eco</string>',private("cat","shared_prefs/MainActivity.xml"))
 tap(view()["Retour"])
 tap(wait_visible("Performances")["Performances"])
 tap(wait_visible("Mode de calcul")["Mode de calcul"])
 tap(wait_visible("Rapide — priorité au calcul")["Rapide — priorité au calcul"])
 wait_visible("Mode de calcul")
-assert re.search(r'<string name="performance-mode">fast</string>',adb("shell","run-as",PACKAGE,"cat","shared_prefs/MainActivity.xml"))
+assert re.search(r'<string name="performance-mode">fast</string>',private("cat","shared_prefs/MainActivity.xml"))
 tap(view()["Mode de calcul"])
 tap(wait_visible("Automatique — équilibre")["Automatique — équilibre"])
 perf=wait_visible("Mode de calcul","Retour")
-assert re.search(r'<string name="performance-mode">auto</string>',adb("shell","run-as",PACKAGE,"cat","shared_prefs/MainActivity.xml"))
+assert re.search(r'<string name="performance-mode">auto</string>',private("cat","shared_prefs/MainActivity.xml"))
 print("PASS : modes Automatique, Économie et Rapide persistants",flush=True)
 tap(perf["Retour"])
 tap(scroll_find("Confidentialité et données"))
@@ -402,14 +403,12 @@ tap(expect_workshop("Code")["Texte"])
 tap(view()["Historique"])
 expect_workshop("Texte")
 adb("shell", "input", "keyevent", "4")
+assert_not_debuggable()
+print("PASS : APK non débogable",flush=True)
 print("PASS : installation, démarrage et sélection native Texte → Code → Texte")
 record_phase("01-navigation-sans-generation")
 
 import struct
-
-
-def private(*args):
-    return adb("shell", "run-as", PACKAGE, *args)
 
 
 tap(view()["Choisir un modèle ▾"])
@@ -437,7 +436,7 @@ capture("06-chat-grand-ecran")
 # disposable emulator only. Exercise two real files without another download.
 if os.environ.get("GITHUB_ACTIONS")=="true" and any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
     first_model=next(n for n in private("ls","files/models").splitlines() if re.fullmatch(r"modele-[0-9a-f-]+[.]gguf",n))
-    private("cp","files/models/"+first_model,"files/models/second.gguf")
+    write_private("files/models/second.gguf",read_private("files/models/"+first_model))
     def switch_to(name):
         tap(wait_visible("Historique")["Historique"])
         tap(wait_visible(name)[name])
@@ -478,7 +477,7 @@ for category, ext in [("Image","png"),("Vidéo","mp4"),("Musique","wav")]:
             if "Arrêter" not in view(): break
         time.sleep(1)
     else:raise AssertionError(f"{category} : {view()}")
-    content=subprocess.check_output(["adb","exec-out","run-as",PACKAGE,"cat",paths.strip()])
+    content=read_private(paths.strip())
     if ext=="png":
         assert content.startswith(b"\x89PNG") and struct.unpack(">II",content[16:24])==(768,768)
     elif ext=="mp4":
@@ -608,11 +607,8 @@ def start_fixture():
                 ("Texte","ci-long-history",f"Message {i:03d}",f"Réponse {i:03d}") for i in range(1,54)
             ])
         db.close()
-        private("mkdir","-p","databases")
-        # Transfer directly to the debug app's private directory, avoiding
-        # SELinux access to /data/local/tmp from the app's run-as context.
-        subprocess.run(["adb","shell","-T",f"run-as {PACKAGE} sh -c 'cat > databases/discussions.db'"],
-                       input=dbpath.read_bytes(),check=True,timeout=35)
+        private_folder("databases")
+        write_private("databases/discussions.db",dbpath.read_bytes())
         assert "discussions.db" in private("ls","databases")
 
     adb("logcat","-c")
@@ -758,7 +754,7 @@ def benchmark_reply():
         names=private("ls","databases").splitlines()
         for name in ("discussions.db","discussions.db-wal"):
             if name in names:
-                data=subprocess.check_output(["adb","exec-out","run-as",PACKAGE,"cat","databases/"+name],timeout=30)
+                data=read_private("databases/"+name)
                 (Path(tmp)/name).write_bytes(data)
         with sqlite3.connect(Path(tmp)/"discussions.db") as db:
             row=db.execute("SELECT answer FROM turns WHERE thread=? AND id>53 ORDER BY id LIMIT 1",
@@ -770,19 +766,19 @@ def benchmark_reply():
 def compare_release():
     # The disposable CI emulator is the only supported target for APK swaps.
     # Reuse the production upgrade fixture when available. The first paired
-    # PR run uses the published 1.1.5 APK, pinned to its release digest.
+    # PR run uses the published 1.1.6 APK, pinned to its release digest.
     if os.environ.get("GITHUB_ACTIONS")!="true":return
     if not any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
         raise RuntimeError("Comparison requires the CI emulator")
     runner=Path(os.environ["RUNNER_TEMP"])
     previous=runner/"previous-claude"/"IA-Locale-Studio.apk"
     if not previous.exists():
-        if Path("VERSION").read_text().strip()!="1.1.6":return
-        previous=runner/"compare-1.1.5.apk"
+        if Path("VERSION").read_text().strip()!="1.1.7":return
+        previous=runner/"compare-1.1.6.apk"
         subprocess.run(["curl","-fsSL","--retry","2","--max-time","120",
-            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.5/IA-Locale-Studio.apk",
+            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.6/IA-Locale-Studio.apk",
             "-o",str(previous)],check=True)
-        if hashlib.sha256(previous.read_bytes()).hexdigest()!="439c58d2844addd2f239c1dec20a5d96de8e4d2d2875591d22d601af0961086c":
+        if hashlib.sha256(previous.read_bytes()).hexdigest()!="f3e49b7ceb1db9278c386d45a80e27bcef23bf69a24f8ec61c98e5030d5bd8c7":
             raise RuntimeError("Unexpected baseline APK")
     candidate_answer=benchmark_reply()
     # Transfer only the verified public GGUF. No copy of app preferences,
@@ -790,18 +786,16 @@ def compare_release():
     adb("shell","am","force-stop",PACKAGE)
     files=private("ls","files/models").splitlines()
     model=next(n for n in files if re.fullmatch(r"modele-[0-9a-f-]+[.]gguf",n.strip())).strip()
-    weights=subprocess.check_output(["adb","exec-out","run-as",PACKAGE,"cat","files/models/"+model],timeout=120)
+    weights=read_private("files/models/"+model)
     if hashlib.sha256(weights).hexdigest()!="2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d":
         raise RuntimeError("Unexpected benchmark model")
-    def put(path,data):
-        subprocess.run(["adb","shell","-T",f"run-as {PACKAGE} sh -c 'cat > {path}'"],
-                       input=data,check=True,timeout=120)
     adb("uninstall",PACKAGE)
     adb("install",str(previous))
     try:
-        private("mkdir","-p","files/models","shared_prefs")
-        put("files/models/benchmark.gguf",weights)
-        put("shared_prefs/MainActivity.xml",b'<map><string name="model">benchmark.gguf</string>'
+        private_folder("files/models")
+        private_folder("shared_prefs")
+        write_private("files/models/benchmark.gguf",weights)
+        write_private("shared_prefs/MainActivity.xml",b'<map><string name="model">benchmark.gguf</string>'
             b'<string name="name-benchmark.gguf">SmolLM2-135M-Instruct</string></map>')
         measure_chat("reference-")
         assert benchmark_reply()==candidate_answer, "Generated answers differ"

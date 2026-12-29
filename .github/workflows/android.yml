@@ -88,13 +88,13 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           test -f "$ANDROID_HOME/ndk/27.2.12479018/source.properties"
           test -x "$ANDROID_HOME/cmake/3.22.1/bin/cmake"
-      - name: Compilation native et APK debug
+      - name: Compilation native et APK de production
         working-directory: android
         shell: bash
         run: |
           export IA_VERSION_CODE=$((1000000 + GITHUB_RUN_NUMBER))
           export IA_VERSION_NAME="${STUDIO_VERSION}"
-          gradle --no-daemon --max-workers=2 :app:assembleDebug
+          gradle --no-daemon --max-workers=2 :app:assembleRelease
       - name: Signature de publication permanente
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
@@ -116,15 +116,19 @@ jobs:
           keyfile="$(mktemp)"
           trap 'rm -f "$keyfile"' EXIT
           printf '%s' "$IA_ANDROID_KEYSTORE_B64" | base64 --decode > "$keyfile"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$keyfile" --ks-key-alias "$IA_ANDROID_KEY_ALIAS" --ks-pass env:IA_ANDROID_KEYSTORE_PASSWORD --key-pass env:IA_ANDROID_KEY_PASSWORD --out dist/IA-Locale-Studio.apk android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$keyfile" --ks-key-alias "$IA_ANDROID_KEY_ALIAS" --ks-pass env:IA_ANDROID_KEYSTORE_PASSWORD --key-pass env:IA_ANDROID_KEY_PASSWORD --out dist/IA-Locale-Studio.apk android/app/build/outputs/apk/release/app-release.apk
           printf "%s\n" production > dist/ANDROID-SIGNATURE-MODE
       - name: Vérifier APK et signature
         run: |
           mkdir -p dist
-          if [ ! -f dist/IA-Locale-Studio.apk ]; then cp android/app/build/outputs/apk/debug/app-debug.apk dist/IA-Locale-Studio.apk; fi
+          if [ ! -f dist/IA-Locale-Studio.apk ]; then cp android/app/build/outputs/apk/release/app-release.apk dist/IA-Locale-Studio.apk; fi
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/IA-Locale-Studio.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/IA-Locale-Studio.apk > "$RUNNER_TEMP/studio-badging.txt"
           cat "$RUNNER_TEMP/studio-badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/studio-badging.txt"; then
+            echo "::error::APK débogable : publication refusée."
+            exit 1
+          fi
           grep -E "versionCode='$((1000000 + GITHUB_RUN_NUMBER))'.*versionName='${STUDIO_VERSION//./[.]}'" "$RUNNER_TEMP/studio-badging.txt"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/IA-Locale-Studio.apk > "$RUNNER_TEMP/claude-certificate.txt"
           grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/claude-certificate.txt"
@@ -149,8 +153,8 @@ jobs:
           set -euo pipefail
           export IA_VERSION_CODE=$((1000001 + GITHUB_RUN_NUMBER))
           export IA_VERSION_NAME="${TEST_VERSION}"
-          (cd android && gradle --no-daemon --max-workers=2 :app:assembleDebug)
-          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/claude-upgrade.apk"
+          (cd android && gradle --no-daemon --max-workers=2 :app:assembleRelease)
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/claude-upgrade.apk"
           # This ephemeral key is only a negative test fixture, never published.
           keytool -genkeypair -keystore "$RUNNER_TEMP/negative-test.p12" -storetype PKCS12 -storepass testonly123 -keypass testonly123 -alias negative -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Negative Fixture"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/negative-test.p12" --ks-key-alias negative --ks-pass pass:testonly123 --key-pass pass:testonly123 --out "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "$RUNNER_TEMP/claude-upgrade.apk"

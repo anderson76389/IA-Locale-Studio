@@ -8,9 +8,18 @@ android {
         minSdk 26
         targetSdk 35
         versionCode Integer.parseInt(System.getenv('IA_VERSION_CODE') ?: '1')
-        versionName (System.getenv('IA_VERSION_NAME') ?: '1.1.6')
+        versionName (System.getenv('IA_VERSION_NAME') ?: '1.1.7')
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         externalNativeBuild { cmake { cppFlags '-std=c++17'; arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON' } }
+    }
+    buildTypes {
+        release {
+            debuggable false
+            // R8 reste désactivé : JNI, Vosk/JNA et ML Kit utilisent la réflexion.
+            minifyEnabled false
+            // Clé de test locale. La CI la remplace par la clé de publication sur main.
+            signingConfig signingConfigs.debug
+        }
     }
     externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

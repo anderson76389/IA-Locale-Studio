@@ -10,14 +10,13 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from personalization_ui import scroll_find
+from app_data import assert_not_debuggable, private, private_folder, write_private as send
 
 PKG="fr.ialocale.mobile"
 valid,bad=map(Path,sys.argv[1:3])
 target_version=sys.argv[3]
 def adb(*args,timeout=60):
     return subprocess.check_output(["adb",*args],encoding="utf-8",timeout=timeout)
-def private(*args):
-    return adb("shell","run-as",PKG,*args)
 def nodes():
     adb("shell","uiautomator","dump","/sdcard/claude-update.xml")
     root=ET.fromstring(adb("shell","cat","/sdcard/claude-update.xml"))
@@ -33,10 +32,8 @@ def wait(label,timeout=40):
 def tap(label):
     l,t,r,b=map(int,re.findall(r"\d+",wait(label)["bounds"]))
     adb("shell","input","tap",str((l+r)//2),str((t+b)//2))
-def send(path,data):
-    subprocess.run(["adb","shell","-T",f"run-as {PKG} sh -c 'cat > {path}'"],input=data,check=True,timeout=120)
 def stage(apk,digest=None):
-    private("mkdir","-p","cache/claude-updates")
+    private_folder("cache/claude-updates")
     content=apk.read_bytes()
     send("cache/claude-updates/verified.apk",content)
     checksum=digest or hashlib.sha256(content).hexdigest()
@@ -50,7 +47,7 @@ def check_staged():
     tap("Installer la mise à jour téléchargée")
 
 assert adb("shell","getprop","ro.kernel.qemu").strip()=="1" or adb("shell","getprop","ro.boot.qemu").strip()=="1"
-private("mkdir","-p","files")
+private_folder("files")
 send("files/update-sentinel.txt",b"conversations-and-models-preserved")
 assert "discussions.db" in private("ls","databases")
 # Test a detected newer release BEFORE any APK has been downloaded. Seed
@@ -60,7 +57,7 @@ assert "discussions.db" in private("ls","databases")
 # deterministic UI test. The actual metadata network check runs separately.
 def configure_cached_offer(enabled):
     adb("shell","am","force-stop",PKG)
-    private("mkdir","-p","shared_prefs")
+    private_folder("shared_prefs")
     path="shared_prefs/MainActivity.xml"
     try:
         root=ET.fromstring(private("cat",path))
@@ -142,4 +139,5 @@ assert "Success" in adb("install","-r",str(valid),timeout=120)
 assert private("cat","files/update-sentinel.txt").strip()=="conversations-and-models-preserved"
 assert "discussions.db" in private("ls","databases")
 assert "versionName="+target_version in adb("shell","dumpsys","package",PKG)
+assert_not_debuggable()
 print("PASS: real in-place update preserves app files and SQLite data",flush=True)

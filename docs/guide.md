@@ -50,7 +50,7 @@ Navigation par historique, cinq ateliers accessibles dans le panneau latéral, a
 
 ## Identité visuelle
 
-Les icônes de lancement violettes du Studio restent verrouillées dans `branding/locked-icons.json`. L’accueil du chat affiche le [symbole de ChatGPT](https://openai.com/brand/) d’OpenAI depuis les ressources locales. Le Studio est un projet indépendant sans affiliation avec OpenAI. Il utilise le modèle installé sur ton appareil et ne se connecte pas à ChatGPT.
+Les icônes de lancement violettes du Studio restent verrouillées dans `branding/locked-icons.json`. L’accueil du chat affiche le symbole de Claude depuis les ressources locales. Claude est une marque d’Anthropic. Le Studio est un projet indépendant, sans affiliation avec Anthropic. Il utilise le modèle installé sur ton appareil et ne se connecte pas au service Claude.
 
 ## Personnalisation de l’IA
 
