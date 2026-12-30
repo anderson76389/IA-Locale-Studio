@@ -407,13 +407,16 @@ def export():
     tap(next(e for _,e in nodes() if e.get("content-desc")=="Modèles locaux"));tap("Tester hors ligne")
     find(lambda t:t.startswith("Création enregistrée"),timeout=300)
     source=read_private(private("find","files/creations","-name","creation.png").split()[0])
-    tap(scroll_find("Exporter la création"))
+    # The button sits under the picture; a small screen needs the chat's own
+    # jump control, since a generic swipe would start inside the composer.
+    time.sleep(2)
+    if not present("Exporter la création"):tap("Dernier message")
+    tap("Exporter la création")
     end=time.monotonic()+40;done=False
     while time.monotonic()<end and not done:
         rows=nodes(False)
-        save=next((e for t,e in rows if t.casefold()=="save" and e.get("resource-id")=="android:id/button1"),None)
+        save=next((e for t,e in rows if t.casefold()=="save" and e["class"].endswith("Button")),None)
         if save and save.get("enabled")=="true":
-            name=next(t for t,e in rows if e["class"]=="android.widget.EditText")
             tap(save);done=True
         else:
             roots=next((e for t,e in rows if t=="Show roots"),None)
@@ -465,9 +468,9 @@ def failure(kind,value,trace):
 if __name__=="__main__":
     sys.excepthook=failure
     prepare(sys.argv[1])
-    steps=[attachments_layout,tools,memory_and_skills,performance,appearance,messages,webui,files,camera]
+    steps=[export,attachments_layout,tools,memory_and_skills,performance,appearance,messages,webui,files,camera]
     if len(sys.argv)>3:steps.append(speech)
-    steps+=[model_files,export,updates_and_privacy]
+    steps+=[model_files,updates_and_privacy]
     failed=[]
     for step in steps:
         started=time.monotonic()

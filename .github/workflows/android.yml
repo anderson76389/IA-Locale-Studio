@@ -212,7 +212,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: '{ [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/effects_ui.py dist/IA-Locale-Studio.apk $(cat "$RUNNER_TEMP/speech-files"); } && python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "${TEST_VERSION}"; } && { [ ! -f "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" ] || python3 android/tests/production_upgrade.py "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" dist/IA-Locale-Studio.apk; }'
+          script: 'effects=0; { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/effects_ui.py dist/IA-Locale-Studio.apk $(cat "$RUNNER_TEMP/speech-files"); } || effects=1; python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "${TEST_VERSION}"; } && { [ ! -f "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" ] || python3 android/tests/production_upgrade.py "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" dist/IA-Locale-Studio.apk; } && [ "$effects" = 0 ]'
       - name: Conserver les captures réelles de l’interface
         if: always()
         uses: actions/upload-artifact@v4
