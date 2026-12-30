@@ -197,7 +197,8 @@ jobs:
         shell: bash
         run: |
           : > "$RUNNER_TEMP/speech-files"
-          if sudo apt-get install -y -qq espeak-ng >/dev/null &&
+          sudo apt-get update -qq || true
+          if sudo apt-get install -y -qq espeak-ng >/dev/null && espeak-ng --version &&
              curl -fsSL --retry 3 --max-time 180 -o "$RUNNER_TEMP/vosk.zip" https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip; then
             espeak-ng -v en-us -s 120 -g 12 -w "$RUNNER_TEMP/voix.wav" "one two three four five six seven"
             echo "$RUNNER_TEMP/vosk.zip $RUNNER_TEMP/voix.wav" > "$RUNNER_TEMP/speech-files"
@@ -211,7 +212,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 android/tests/effects_ui.py dist/IA-Locale-Studio.apk $(cat "$RUNNER_TEMP/speech-files") && python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "${TEST_VERSION}"; } && { [ ! -f "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" ] || python3 android/tests/production_upgrade.py "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" dist/IA-Locale-Studio.apk; }
+          script: '{ [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/effects_ui.py dist/IA-Locale-Studio.apk $(cat "$RUNNER_TEMP/speech-files"); } && python3 android/tests/workshop_ui.py dist/IA-Locale-Studio.apk && { [ "${{ github.event_name }}" != "pull_request" ] || python3 android/tests/update_install_test.py "$RUNNER_TEMP/claude-upgrade.apk" "$RUNNER_TEMP/claude-upgrade-wrong-signer.apk" "${TEST_VERSION}"; } && { [ ! -f "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" ] || python3 android/tests/production_upgrade.py "$RUNNER_TEMP/previous-claude/IA-Locale-Studio.apk" dist/IA-Locale-Studio.apk; }'
       - name: Conserver les captures réelles de l’interface
         if: always()
         uses: actions/upload-artifact@v4

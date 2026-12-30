@@ -211,7 +211,8 @@ def prepare(apk):
 
 def attachments_layout():
     sheet(None)
-    rows={t:e for t,e in nodes()}
+    rows={}
+    for text,entry in nodes():rows.setdefault(text,entry) # the control, before its inner label
     tiles=[box(rows[n]) for n in ("Caméra","Photos","Fichiers")]
     assert len({t[1] for t in tiles})==1 and len({t[3] for t in tiles})==1,tiles
     widths=[t[2]-t[0] for t in tiles];assert max(widths)-min(widths)<=2,tiles
@@ -278,7 +279,9 @@ def performance():
         policy=re.findall(r"adaptive policy; threads=(\d+) batch=\d+ ubatch=(\d+) .*?snapshot_ms=(\d+)",content)[-1]
         assert policy[2] in cadences,(label,policy)
         found[label.split(" ")[0]]=policy
-    assert int(found["Économie"][0])<=int(found["Rapide"][0]) and found["Économie"][1]=="128" and found["Rapide"][1]=="256",found
+    assert int(found["Économie"][0])<=int(found["Rapide"][0]),found
+    # A single thread keeps its own micro-batch size, whatever the mode.
+    if found["Rapide"][0]!="1":assert found["Économie"][1]=="128" and found["Rapide"][1]=="256",found
     adb("logcat","-c")
     page("Performances");tap("Tester hors ligne")
     wait_log("generation finished;",300);wait_log("model cached",10)
@@ -345,7 +348,7 @@ def files():
     done=next((e for t,e in nodes(False) if t in ("Done","Add","Add (1)") and e["package"]!=PKG),None)
     if done:tap(done)
     find("Pièce jointe intégrée.",timeout=60)
-    text=composer()[0];assert "Performances" in text and "Apparence" in text,text
+    text=composer()[0];assert "Performances" in text and "Personnalisation" in text,text
     passed("document texte lu et texte d’une photo reconnu sur l’appareil")
 
 def camera():
@@ -380,7 +383,8 @@ def model_files():
     folder="files/models/"
     first=private("ls","files/models").split()
     weights=read_private(folder+next(n for n in first if n.endswith(".gguf")))
-    push("essai.gguf",weights);push("casse.gguf",b"pas un modele")
+    # Different length: an identical file is recognised instead of stored twice.
+    push("essai.gguf",weights+bytes(32));push("casse.gguf",b"pas un modele")
     page("Modèles et stockage");tap(scroll_find("Importer un modèle GGUF"));pick("casse.gguf")
     find(lambda t:t.startswith("Import · "),timeout=60);assert private("ls","files/models").split()==first
     page("Modèles et stockage");tap(scroll_find("Importer un modèle GGUF"));pick("essai.gguf")
