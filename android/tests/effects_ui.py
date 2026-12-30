@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-from app_data import private, read_private
+from app_data import adb_output, private, read_private
 from personalization_ui import capture, scroll_find
 
 PKG="fr.ialocale.mobile"
@@ -24,7 +24,7 @@ QUESTION="Reply with OK"
 MODEL="SmolLM2-135M-Instruct"
 
 def adb(*args,timeout=60):
-    return subprocess.check_output(["adb",*args],encoding="utf-8",timeout=timeout)
+    return adb_output(["adb",*args],encoding="utf-8",timeout=timeout)
 
 def nodes(app=True):
     for _ in range(4):
@@ -183,7 +183,7 @@ def sheet(choice):
     if choice:tap(choice)
 
 def screen():
-    raw=subprocess.check_output(["adb","exec-out","screencap"],timeout=40)
+    raw=adb_output(["adb","exec-out","screencap"],timeout=40)
     width,height=struct.unpack("<II",raw[:8])
     pixels=raw[len(raw)-width*height*4:]
     return width,height,pixels
@@ -334,7 +334,7 @@ def files():
     fresh();sheet("Fichiers");pick("note-claude.txt")
     find("Pièce jointe intégrée.");assert "4271" in composer()[0],composer()
     fresh();page();capture("21-parametres-couleurs")
-    picture=subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=40)
+    picture=adb_output(["adb","exec-out","screencap","-p"],timeout=40)
     home();push("claude-ocr.png",picture,"Pictures");time.sleep(2)
     sheet("Photos")
     end=time.monotonic()+45
@@ -429,7 +429,7 @@ def export():
     find("Création exportée.",timeout=40)
     copies=adb("shell","find /sdcard/Download /sdcard/Documents /sdcard/Pictures -name 'Image-*.png' 2>/dev/null").split()
     assert copies,"Export introuvable"
-    assert subprocess.check_output(["adb","exec-out","cat",copies[0]],timeout=60)==source,"Export différent de la création"
+    assert adb_output(["adb","exec-out","cat",copies[0]],timeout=60)==source,"Export différent de la création"
     home();tap("Historique");tap("Texte")
     passed(f"création exportée à l’identique ({len(source)} octets)")
 

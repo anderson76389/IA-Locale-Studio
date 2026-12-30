@@ -10,13 +10,13 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from personalization_ui import scroll_find
-from app_data import assert_not_debuggable, private, private_folder, write_private as send
+from app_data import adb_output, assert_not_debuggable, private, private_folder, write_private as send
 
 PKG="fr.ialocale.mobile"
 valid,bad=map(Path,sys.argv[1:3])
 target_version=sys.argv[3]
 def adb(*args,timeout=60):
-    return subprocess.check_output(["adb",*args],encoding="utf-8",timeout=timeout)
+    return adb_output(["adb",*args],encoding="utf-8",timeout=timeout)
 def nodes():
     adb("shell","uiautomator","dump","/sdcard/claude-update.xml")
     root=ET.fromstring(adb("shell","cat","/sdcard/claude-update.xml"))
@@ -82,7 +82,7 @@ wait("Mise à jour disponible")
 wait("Certificat Android différent")
 wait("Voir la mise à jour")
 folder=Path("android-ui-screenshots");folder.mkdir(exist_ok=True)
-(folder/"15-banniere-avant-telechargement.png").write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=35))
+(folder/"15-banniere-avant-telechargement.png").write_bytes(adb_output(["adb","exec-out","screencap","-p"],timeout=35))
 tap("Voir la mise à jour")
 wait("Ne désinstallez pas Claude")
 adb("shell","input","keyevent","4")
@@ -120,7 +120,7 @@ adb("shell","am","start","-W","-n",f"{PKG}/.MainActivity")
 wait("Mise à jour téléchargée")
 wait("Claude "+target_version)
 folder=Path("android-ui-screenshots");folder.mkdir(exist_ok=True)
-(folder/"11-banniere-mise-a-jour.png").write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=35))
+(folder/"11-banniere-mise-a-jour.png").write_bytes(adb_output(["adb","exec-out","screencap","-p"],timeout=35))
 tap("Ignorer cette version")
 assert not any("Mise à jour téléchargée" in text for text,node in nodes())
 adb("shell","am","force-stop",PKG)

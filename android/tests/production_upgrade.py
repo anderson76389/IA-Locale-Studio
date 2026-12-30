@@ -3,11 +3,11 @@ import pathlib
 import subprocess
 import sys
 import time
-from app_data import assert_not_debuggable, private, private_folder, read_private, write_private
+from app_data import adb_output, assert_not_debuggable, private, private_folder, read_private, write_private
 PKG="fr.ialocale.mobile"
 old,new=map(pathlib.Path,sys.argv[1:3])
 def adb(*args,timeout=120):
-    return subprocess.check_output(["adb",*args],encoding="utf-8",timeout=timeout)
+    return adb_output(["adb",*args],encoding="utf-8",timeout=timeout)
 assert adb("shell","getprop","ro.kernel.qemu").strip()=="1" or adb("shell","getprop","ro.boot.qemu").strip()=="1"
 # Only CI test state from workshop_ui.py is removed here.
 assert "Success" in adb("uninstall",PKG)

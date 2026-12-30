@@ -7,11 +7,11 @@ from pathlib import Path
 import urllib.request
 import urllib.error
 import xml.etree.ElementTree as ET
-from app_data import private
+from app_data import adb_output, private
 
 PKG="fr.ialocale.mobile"
 def adb(*args,timeout=45):
-    return subprocess.check_output(["adb",*args],encoding="utf-8",timeout=timeout)
+    return adb_output(["adb",*args],encoding="utf-8",timeout=timeout)
 
 def nodes():
     adb("shell","uiautomator","dump","/sdcard/claude-personalization.xml")
@@ -58,7 +58,7 @@ def settings():
 
 def capture(name):
     folder=Path("android-ui-screenshots");folder.mkdir(exist_ok=True)
-    pixels=subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=35)
+    pixels=adb_output(["adb","exec-out","screencap","-p"],timeout=35)
     assert pixels.startswith(b"\x89PNG\r\n\x1a\n")
     (folder/(name+".png")).write_bytes(pixels)
 

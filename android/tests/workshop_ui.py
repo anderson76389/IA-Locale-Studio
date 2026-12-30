@@ -10,14 +10,14 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from personalization_ui import scroll_find, check_themes, check_webui
-from app_data import assert_not_debuggable, private, private_folder, read_private, write_private
+from app_data import adb_output, assert_not_debuggable, private, private_folder, read_private, write_private
 
 PACKAGE = "fr.ialocale.mobile"
 DUMP = "/sdcard/ia-workshops.xml"
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", *args], encoding="utf-8", timeout=35)
+    return adb_output(["adb", *args], encoding="utf-8", timeout=35)
 
 
 def view():
@@ -100,7 +100,7 @@ def record_phase(name):
 def capture(name):
     folder=Path("android-ui-screenshots")
     folder.mkdir(exist_ok=True)
-    pixels=subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=35)
+    pixels=adb_output(["adb","exec-out","screencap","-p"],timeout=35)
     assert pixels.startswith(b"\x89PNG\r\n\x1a\n"), "Screenshot invalid"
     (folder/(name+".png")).write_bytes(pixels)
 
