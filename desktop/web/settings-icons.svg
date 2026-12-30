@@ -1,10 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+The memory, plugin and ram symbols come from Lucide (https://lucide.dev).
+
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+-->
 <svg xmlns="http://www.w3.org/2000/svg">
   <symbol id="palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 1.4-3.4 1.4 1.4 0 0 1 1-2.4H18a3 3 0 0 0 3-3C21 7 17 3 12 3Z"/><circle cx="7.5" cy="10" r="1"/><circle cx="11" cy="6.8" r="1"/><circle cx="16" cy="8" r="1"/><circle cx="6.7" cy="14.5" r="1"/></symbol>
-  <symbol id="memory" viewBox="0 0 24 24"><path d="M12 5c-3-4-8-1-7 3-4 2-3 7 1 8-1 5 5 7 6 2 1 5 7 3 6-2 4-1 5-6 1-8 1-4-4-7-7-3Z"/><path d="M12 5v13M7 9l3 2-3 3m10-5-3 2 3 3"/></symbol>
+  <symbol id="memory" viewBox="0 0 24 24"><path d="M12 18L12 5M15 13C13.22 12.48 12 10.85 12 9C12 10.85 10.78 12.48 9 13M17.71 6.29C18.24 5.18 18.04 3.86 17.2 2.96C16.35 2.05 15.05 1.76 13.9 2.21C12.75 2.66 12 3.77 12 5C12 3.77 11.25 2.66 10.1 2.21C8.95 1.76 7.65 2.05 6.8 2.96C5.96 3.86 5.76 5.18 6.29 6.29M18 5.12C19.19 5.43 20.17 6.27 20.66 7.39C21.16 8.52 21.1 9.81 20.52 10.9M18 18C19.81 18 21.4 16.78 21.87 15.04C22.33 13.29 21.57 11.44 20 10.54M19.97 17.48C20.16 18.96 19.51 20.42 18.29 21.27C17.07 22.13 15.47 22.23 14.15 21.54C12.83 20.85 12 19.49 12 18C12 19.49 11.17 20.85 9.85 21.54C8.53 22.23 6.93 22.13 5.71 21.27C4.49 20.42 3.84 18.96 4.03 17.48M6 18C4.19 18 2.6 16.78 2.13 15.04C1.67 13.29 2.43 11.44 4 10.54M6 5.12C4.81 5.43 3.83 6.27 3.34 7.39C2.84 8.52 2.9 9.81 3.48 10.89"/></symbol>
   <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="skills" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m8 7 2 2 3-3M8 13h8m-8 4h6"/></symbol>
-  <symbol id="plugin" viewBox="0 0 24 24"><path d="M4 4h5c-1-4 6-4 5 0h6v5c4-1 4 6 0 5v6h-5c1-4-6-4-5 0H4v-6c4 1 4-6 0-5Z"/></symbol>
+  <symbol id="plugin" viewBox="0 0 24 24"><path d="M15.39 4.39C15.65 4.65 16.02 4.74 16.37 4.65C16.72 4.55 16.99 4.27 17.07 3.92C17.36 2.72 18.47 1.91 19.7 2.01C20.92 2.1 21.9 3.08 21.99 4.3C22.09 5.53 21.28 6.64 20.08 6.93C19.73 7.02 19.45 7.28 19.35 7.63C19.26 7.98 19.35 8.36 19.61 8.61L21.29 10.29C22.24 11.24 22.24 12.76 21.29 13.71L19.61 15.39C19.35 15.65 18.98 15.74 18.63 15.65C18.28 15.55 18.01 15.27 17.93 14.92C17.64 13.72 16.53 12.91 15.3 13.01C14.08 13.1 13.1 14.08 13.01 15.3C12.91 16.53 13.72 17.64 14.92 17.93C15.27 18.02 15.55 18.28 15.65 18.63C15.74 18.98 15.65 19.36 15.39 19.61L13.71 21.29C12.76 22.24 11.24 22.24 10.29 21.29L8.61 19.61C8.35 19.35 7.98 19.26 7.63 19.35C7.28 19.45 7.01 19.73 6.93 20.08C6.64 21.28 5.53 22.09 4.3 21.99C3.08 21.9 2.1 20.92 2.01 19.7C1.91 18.47 2.72 17.36 3.92 17.07C4.27 16.98 4.55 16.72 4.65 16.37C4.74 16.02 4.65 15.64 4.39 15.39L2.71 13.71C1.76 12.76 1.76 11.24 2.71 10.29L4.39 8.61C4.65 8.35 5.02 8.26 5.37 8.35C5.72 8.45 5.99 8.73 6.07 9.08C6.36 10.28 7.47 11.09 8.7 10.99C9.92 10.9 10.9 9.92 10.99 8.7C11.09 7.47 10.28 6.36 9.08 6.07C8.73 5.98 8.45 5.72 8.35 5.37C8.26 5.02 8.35 4.64 8.61 4.39L10.29 2.71C11.24 1.76 12.76 1.76 13.71 2.71L15.39 4.39Z"/></symbol>
   <symbol id="calculator" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><rect x="8" y="6" width="8" height="3" rx="1"/><path d="M8 13h1m6 0h1m-8 5h1m6 0h1"/></symbol>
   <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4M7 14h2m4 0h2m-8 4h2"/></symbol>
   <symbol id="text" viewBox="0 0 24 24"><path d="M4 5h16M12 5v14m-4 0h8M4 5v3m16-3v3"/></symbol>
@@ -22,7 +41,7 @@
   <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 10-10"/></symbol>
   <symbol id="edit" viewBox="0 0 24 24"><path d="m15 4 5 5-11 11H4v-5L15 4Zm-2 2 5 5M4 20h5"/></symbol>
   <symbol id="file" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v5h5M8 13h8m-8 4h6"/></symbol>
-  <symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="currentColor"/><circle cx="15" cy="17" r="3" fill="currentColor"/></symbol>
+  <symbol id="settings" viewBox="0 0 24 24"><path d="M10.24 4.92L10.45 2.22L13.55 2.22L13.76 4.92C14.47 5.09 15.14 5.37 15.77 5.75L17.82 3.99L20.01 6.18L18.25 8.23C18.63 8.86 18.91 9.53 19.08 10.24L21.78 10.45L21.78 13.55L19.08 13.76C18.91 14.47 18.63 15.14 18.25 15.77L20.01 17.82L17.82 20.01L15.77 18.25C15.14 18.63 14.47 18.91 13.76 19.08L13.55 21.78L10.45 21.78L10.24 19.08C9.53 18.91 8.86 18.63 8.23 18.25L6.18 20.01L3.99 17.82L5.75 15.77C5.37 15.14 5.09 14.47 4.92 13.76L2.22 13.55L2.22 10.45L4.92 10.24C5.09 9.53 5.37 8.86 5.75 8.23L3.99 6.18L6.18 3.99L8.23 5.75C8.86 5.37 9.53 5.09 10.24 4.92L10.24 4.92ZM15.1 12C15.1 13.71 13.71 15.1 12 15.1C10.29 15.1 8.9 13.71 8.9 12C8.9 10.29 10.29 8.9 12 8.9C13.71 8.9 15.1 10.29 15.1 12Z"/></symbol>
   <symbol id="shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 4-3 7-8 10-5-3-8-6-8-10V6l8-3Z"/><path d="m8 12 3 3 5-6"/></symbol>
   <symbol id="cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M8 3v3m4-3v3m4-3v3M8 18v3m4-3v3m4-3v3M3 8h3m-3 4h3m-3 4h3m12-8h3m-3 4h3m-3 4h3"/></symbol>
   <symbol id="folder" viewBox="0 0 24 24"><path d="M3 19V6h7l2 3h9v10H3Z"/></symbol>
@@ -35,4 +54,8 @@
   <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
   <symbol id="spark" viewBox="0 0 24 24"><path d="M10 4Q10 13 2 13Q10 13 10 22Q10 13 18 13Q10 13 10 4M19 2v6m-3-3h6"/></symbol>
   <symbol id="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+  <symbol id="ram" viewBox="0 0 24 24"><path d="M12 12L12 10M12 18L12 16M16 12L16 10M16 18L16 16M2 11L3.5 11M20 18L20 16M20.5 11L22 11M4 18L4 16M8 12L8 10M8 18L8 16M4 6L20 6C21.1 6 22 6.9 22 8L22 14C22 15.1 21.1 16 20 16L4 16C2.9 16 2 15.1 2 14L2 8C2 6.9 2.9 6 4 6Z"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="currentColor"/><circle cx="15" cy="17" r="3" fill="currentColor"/></symbol>
+  <symbol id="photo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="2"/><path d="m4 18 6-6 3 3 4-5 4 5"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 12a6 6 0 0 0 12 0M12 18v4m-3 0h6"/></symbol>
 </svg>

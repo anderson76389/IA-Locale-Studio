@@ -10,14 +10,14 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from personalization_ui import scroll_find, check_themes, check_webui
-from app_data import assert_not_debuggable, private, private_folder, read_private, write_private
+from app_data import adb_output, assert_not_debuggable, private, private_folder, read_private, write_private
 
 PACKAGE = "fr.ialocale.mobile"
 DUMP = "/sdcard/ia-workshops.xml"
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", *args], encoding="utf-8", timeout=35)
+    return adb_output(["adb", *args], encoding="utf-8", timeout=35)
 
 
 def view():
@@ -100,7 +100,7 @@ def record_phase(name):
 def capture(name):
     folder=Path("android-ui-screenshots")
     folder.mkdir(exist_ok=True)
-    pixels=subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=35)
+    pixels=adb_output(["adb","exec-out","screencap","-p"],timeout=35)
     assert pixels.startswith(b"\x89PNG\r\n\x1a\n"), "Screenshot invalid"
     (folder/(name+".png")).write_bytes(pixels)
 
@@ -312,7 +312,7 @@ assert "Conversations" not in view()
 print("PASS: finger-tracked drawer open/close, cancellation, system back, preserved independent drafts and vertical scroll",flush=True)
 
 tap(view()["Joindre un document, une image ou un audio"])
-menu=wait_visible("Ajouter à la discussion","Appareil photo","Photos","Fichiers","Audio et vidéo","Coller du texte")
+menu=wait_visible("Ajouter à la discussion","Caméra","Photos","Fichiers","Audio et vidéo","Coller du texte")
 capture("17-menu-pieces-jointes")
 tap(menu["Fichiers"])
 deadline=time.monotonic()+15
@@ -766,19 +766,19 @@ def benchmark_reply():
 def compare_release():
     # The disposable CI emulator is the only supported target for APK swaps.
     # Reuse the production upgrade fixture when available. The first paired
-    # PR run uses the published 1.1.6 APK, pinned to its release digest.
+    # PR run uses the published 1.1.7 APK, pinned to its release digest.
     if os.environ.get("GITHUB_ACTIONS")!="true":return
     if not any(adb("shell","getprop",k).strip()=="1" for k in ("ro.kernel.qemu","ro.boot.qemu")):
         raise RuntimeError("Comparison requires the CI emulator")
     runner=Path(os.environ["RUNNER_TEMP"])
     previous=runner/"previous-claude"/"IA-Locale-Studio.apk"
     if not previous.exists():
-        if Path("VERSION").read_text().strip()!="1.1.7":return
-        previous=runner/"compare-1.1.6.apk"
+        if Path("VERSION").read_text().strip()!="1.1.8":return
+        previous=runner/"compare-1.1.7.apk"
         subprocess.run(["curl","-fsSL","--retry","2","--max-time","120",
-            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.6/IA-Locale-Studio.apk",
+            "https://github.com/anderson76389/IA-Locale-Studio/releases/download/v1.1.7/IA-Locale-Studio.apk",
             "-o",str(previous)],check=True)
-        if hashlib.sha256(previous.read_bytes()).hexdigest()!="f3e49b7ceb1db9278c386d45a80e27bcef23bf69a24f8ec61c98e5030d5bd8c7":
+        if hashlib.sha256(previous.read_bytes()).hexdigest()!="193553010003a200c66f6825ba21081178348cd1c99e75cb69089d8f9f5367f0":
             raise RuntimeError("Unexpected baseline APK")
     candidate_answer=benchmark_reply()
     # Transfer only the verified public GGUF. No copy of app preferences,

@@ -558,12 +558,21 @@ form.addEventListener('drop',e=>{
   if(!e.dataTransfer.types.includes('Files'))return;
   e.preventDefault();
   if(!textMode()||busy()||preparing)return;
-  const files=new DataTransfer();
-  for(const file of [...$('attachment').files,...e.dataTransfer.files])files.items.add(file);
-  $('attachment').files=files.files;
-  $('attachments').open=false;
-  controls();
+  addAttachments(e.dataTransfer.files);
 });
+function addAttachments(added){
+ const files=new DataTransfer();
+ for(const file of [...$('attachment').files,...added])files.items.add(file);
+ $('attachment').files=files.files;
+ $('attachments').open=false;
+ controls();
+}
+for(const tile of document.querySelectorAll('[data-attach]'))tile.onclick=()=>{
+ const picker=document.createElement('input');
+ picker.type='file';picker.multiple=true;picker.accept=tile.dataset.attach;
+ picker.onchange=()=>{if(textMode()&&!busy()&&!preparing){addAttachments(picker.files);$('prompt').focus()}};
+ picker.click();
+};
 $('remove-files').onclick=()=>{$('attachment').value='';syncAttachments();$('prompt').focus()};
 $('prompt').addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.isComposing&&!e.repeat&&!$('generate').disabled){
@@ -886,7 +895,7 @@ iconOnly($('stop'),'stop','Arrêter');
 for(const [id,glyph] of Object.entries({'copy-result':'copy',retry:'refresh','save-chat':'download'})){
  const el=$(id);iconOnly(el,glyph,el.textContent);
 }
-for(const [id,glyph] of Object.entries({attachments:'plus','code-pad':'file','text-settings':'settings',monitor:'gauge'}))
+for(const [id,glyph] of Object.entries({attachments:'plus','code-pad':'file','text-settings':'sliders',monitor:'gauge'}))
  $(id).querySelector('summary').prepend(settingIcon(glyph));
 for(const [id,glyph] of Object.entries({clear:'compose','library-open':'layers','offline-test':'shield','history-open':'search'})){
  const el=$(id);el.title=el.textContent;el.setAttribute('aria-label',el.textContent);el.prepend(settingIcon(glyph));
@@ -958,6 +967,7 @@ const settingsEntries=sections.map((section,index)=>{
  $('jump-settings').add(new Option(label,String(index)));
  const link=document.createElement('button');
  link.type='button';
+ link.dataset.tone=section.dataset.tone;
  settingButton(link,title.querySelector('svg')?.dataset.glyph||'settings',label);
  link.onclick=()=>goToSetting(index);
  $('settings-links').append(link);

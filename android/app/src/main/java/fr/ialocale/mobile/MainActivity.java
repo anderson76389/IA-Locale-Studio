@@ -1435,10 +1435,29 @@ public final class MainActivity extends Activity {
         else if(title.contains("Tester"))glyph="test";
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
         params.bottomMargin=dp(6);
-        View row=MobileChrome.row(this,glyph,title,description,action);
-        LinearLayout card=column();card.setBackground(MobileChrome.round(this,20,MobileChrome.CONTAINER));card.setClipToOutline(true);
+        View row=MobileChrome.row(this,glyph,styleOf(list).tone,title,description,action);
+        LinearLayout card=column();card.setBackground(MobileChrome.round(this,20,styleOf(list).card));card.setClipToOutline(true);
         card.addView(row,new LinearLayout.LayoutParams(-1,-2));
         list.addView(card,params);
+    }
+
+    /** Section colour and card fill, inherited by every row of a page. */
+    private static final class PageStyle{
+        final int tone,card;
+        PageStyle(int tone,int card){this.tone=tone;this.card=card;}
+    }
+    private static PageStyle styleOf(View list){
+        return list.getTag() instanceof PageStyle?(PageStyle)list.getTag():
+            new PageStyle(MobileChrome.TONE_ASSISTANT,MobileChrome.SURFACE);
+    }
+    private static int pageTone(String title){
+        switch(title){
+            case "Modèles et stockage":case "Modèles installés":case "Modèle local":case "Modèles locaux":
+            case "Bibliothèque Hugging Face":case "Performances":return MobileChrome.TONE_AI;
+            case "Apparence":case "WebUI":case "Mises à jour":case "Confidentialité et données":return MobileChrome.TONE_APP;
+            case "Changer d’atelier":return MobileChrome.TONE_WORKSHOP;
+            default:return MobileChrome.TONE_ASSISTANT;
+        }
     }
 
     private void section(LinearLayout list,String text){
@@ -1450,8 +1469,14 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout group(LinearLayout list,String title){
+        return group(list,title,styleOf(list).tone);
+    }
+
+    private LinearLayout group(LinearLayout list,String title,int tone){
         section(list,title);
-        LinearLayout group=column();group.setBackground(MobileChrome.round(this,18,MobileChrome.SURFACE));
+        PageStyle style=new PageStyle(tone,styleOf(list).card);
+        LinearLayout group=column();group.setBackground(MobileChrome.round(this,18,style.card));
+        group.setTag(style);
         group.setClipToOutline(true);
         list.addView(group,new LinearLayout.LayoutParams(-1,-2));
         return group;
@@ -1463,7 +1488,7 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(1));line.setMarginStart(dp(64));line.setMarginEnd(dp(12));
             group.addView(separator,line);
         }
-        View item=MobileChrome.row(this,glyph,title,description,action);
+        View item=MobileChrome.row(this,glyph,styleOf(group).tone,title,description,action);
         item.setTag(title+" "+description);
         group.addView(item,new LinearLayout.LayoutParams(-1,-2));
     }
@@ -1476,6 +1501,7 @@ public final class MainActivity extends Activity {
         int theme="light".equals(chosenTheme)?R.style.ClaudeLightTheme:"oled".equals(chosenTheme)?R.style.ClaudeOledTheme:R.style.ClaudeTheme;
         android.app.Dialog dialog=bottom?new android.app.Dialog(this):new android.app.Dialog(this,theme);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        content.setTag(new PageStyle(pageTone(title),bottom?MobileChrome.sheetCard():MobileChrome.SURFACE));
         LinearLayout shell=column();
         shell.setPadding(dp(16),dp(10),dp(16),dp(14));
         shell.setBackground(MobileChrome.round(this,bottom?28:0,bottom?MobileChrome.SURFACE:MobileChrome.BACKGROUND));
@@ -1530,12 +1556,12 @@ public final class MainActivity extends Activity {
     }
 
     private View attachmentTile(String glyph,String title,boolean enabled,Runnable action){
-        LinearLayout tile=column();tile.setGravity(android.view.Gravity.CENTER);
-        tile.setPadding(dp(4),dp(14),dp(4),dp(12));tile.setMinimumHeight(dp(88));
-        tile.setBackground(MobileChrome.ripple(this,MobileChrome.CONTAINER,20));
-        tile.addView(MobileChrome.settingIcon(this,glyph),new LinearLayout.LayoutParams(dp(40),dp(40)));
+        LinearLayout tile=column();tile.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        tile.setPadding(dp(6),dp(14),dp(6),dp(12));tile.setMinimumHeight(dp(96));
+        tile.setBackground(MobileChrome.ripple(this,MobileChrome.sheetCard(),18));
+        tile.addView(MobileChrome.settingIcon(this,glyph,MobileChrome.TONE_ASSISTANT),new LinearLayout.LayoutParams(dp(40),dp(40)));
         TextView name=label(title,13);name.setGravity(android.view.Gravity.CENTER);
-        name.setPadding(0,dp(8),0,0);tile.addView(name);
+        name.setPadding(0,dp(8),0,0);name.setMaxLines(2);tile.addView(name);
         name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         tile.setContentDescription(title);tile.setFocusable(true);tile.setEnabled(enabled);
         tile.setAlpha(enabled?1f:.55f);tile.setClickable(enabled);
@@ -1548,14 +1574,17 @@ public final class MainActivity extends Activity {
         if(ime!=null)ime.hideSoftInputFromWindow(prompt.getWindowToken(),0);
         prompt.clearFocus();
         LinearLayout list=column();android.app.Dialog dialog=page("Ajouter à la discussion",true,list);
-        LinearLayout tiles=new LinearLayout(this);tiles.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        String[] glyphs={"camera","photo","file"},labels={"Appareil photo","Photos","Fichiers"};
+        LinearLayout tiles=new LinearLayout(this);
+        String[] glyphs={"camera","photo","file"},labels={"Caméra","Photos","Fichiers"};
         Runnable[] actions={this::capturePhoto,()->chooseAttachment("image/*",null,true),
             ()->chooseAttachment("*/*",new String[]{"text/*","application/json","application/xml"},false)};
         boolean cameraAvailable=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(getPackageManager())!=null;
         for(int i=0;i<labels.length;i++){
             final Runnable action=actions[i];
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+            // Same height even when a large font wraps only one label, and
+            // outer edges flush with the cards below.
+            lp.setMarginStart(i==0?0:dp(8));
             tiles.addView(attachmentTile(glyphs[i],labels[i],i!=0||cameraAvailable,()->{dialog.dismiss();action.run();}),lp);
         }
         list.addView(tiles,new LinearLayout.LayoutParams(-1,-2));
@@ -1569,10 +1598,10 @@ public final class MainActivity extends Activity {
             }
             chooseAttachment("*/*",new String[]{"audio/*","video/*"},false);
         });
-        row(inputs,"copy","Coller du texte","Ajouter le contenu du presse-papiers",()->{dialog.dismiss();pasteAttachment();});
+        row(inputs,"paste","Coller du texte","Ajouter le contenu du presse-papiers",()->{dialog.dismiss();pasteAttachment();});
         personalNote(list,"Photos : extraction locale du texte. Fichiers : texte, JSON et XML. L’audio nécessite un modèle vocal installé.");
         workshopRows(list,dialog);
-        LinearLayout models=group(list,"Modèles");
+        LinearLayout models=group(list,"Modèles",MobileChrome.TONE_AI);
         row(models,"search","Bibliothèque Hugging Face","Découvrir un modèle local",()->{dialog.dismiss();showCatalog();});
         dialog.show();
         dialog.getWindow().setLayout(-1,Math.min(dp(690),getResources().getDisplayMetrics().heightPixels-dp(60)));
@@ -1588,8 +1617,8 @@ public final class MainActivity extends Activity {
 
     private void workshopRows(LinearLayout list,android.app.Dialog dialog){
         String[] descriptions={"Écrire et résumer","Programmer et déboguer","Illustrer une idée","Animer une scène","Composer une mélodie"};
-        LinearLayout modes=group(list,"Ateliers");
-        String[] icons={"chat","browser","photo","video","music"};
+        LinearLayout modes=group(list,"Ateliers",MobileChrome.TONE_WORKSHOP);
+        String[] icons={"chat","code-brackets","photo","video","music"};
         for(int i=0;i<SwipeNavigation.WORKSHOPS.length;i++){
             String name=SwipeNavigation.WORKSHOPS[i];
             row(modes,icons[i],name,name.equals(workshop)?"Atelier actuel":descriptions[i],()->{dialog.dismiss();select(name);});
@@ -1717,14 +1746,14 @@ public final class MainActivity extends Activity {
         identity.addView(names,new LinearLayout.LayoutParams(0,-2,1));
         LinearLayout.LayoutParams card=new LinearLayout.LayoutParams(-1,-2);card.topMargin=dp(10);
         list.addView(identity,card);
-        LinearLayout engines=group(list,"Intelligence artificielle");
+        LinearLayout engines=group(list,"Intelligence artificielle",MobileChrome.TONE_AI);
         row(engines,"storage","Modèles et stockage","Modèles locaux et bibliothèque",()->{dialog.dismiss();showModelSettings();});
         row(engines,"gauge","Performances","Moteur, mémoire et test local",()->{dialog.dismiss();showPerformanceSettings();});
         LinearLayout assistant=group(list,"Personnalisation de l’IA");
         row(assistant,"memory","Mémoire de l’IA","Informations enregistrées entre les discussions",()->{dialog.dismiss();showPersonalization("memory");});
         row(assistant,"skills","Compétences","Instructions réutilisables",()->{dialog.dismiss();showPersonalization("skills");});
         row(assistant,"plugin","Plugins","Outils locaux et commandes",()->{dialog.dismiss();showPersonalization("plugins");});
-        LinearLayout application=group(list,"Application");
+        LinearLayout application=group(list,"Application",MobileChrome.TONE_APP);
         row(application,"palette","Apparence","Clair, sombre et sombre OLED",()->{dialog.dismiss();showAppearanceSettings();});
         row(application,"browser","WebUI","Interface depuis le navigateur",()->{dialog.dismiss();showWebUiSettings();});
         row(application,"update","Mises à jour","Version et vérification automatique",()->{dialog.dismiss();showUpdates();});
@@ -1948,8 +1977,8 @@ public final class MainActivity extends Activity {
     }
     private Switch personalSwitch(LinearLayout list,String glyph,String text,boolean checked,java.util.function.Consumer<Boolean> action){
         LinearLayout line=new LinearLayout(this);line.setGravity(android.view.Gravity.CENTER_VERTICAL);line.setPadding(dp(12),dp(6),dp(12),dp(6));
-        LinearLayout.LayoutParams icon=new LinearLayout.LayoutParams(dp(40),dp(40));icon.setMarginEnd(dp(12));
-        line.addView(MobileChrome.settingIcon(this,glyph),icon);
+        LinearLayout.LayoutParams icon=new LinearLayout.LayoutParams(dp(34),dp(34));icon.setMarginEnd(dp(12));
+        line.addView(MobileChrome.settingIcon(this,glyph,styleOf(list).tone),icon);
         Switch sw=new Switch(this);sw.setText(text);sw.setTextSize(15);sw.setTextColor(MobileChrome.TEXT);
         sw.setMinHeight(dp(48));sw.setPadding(0,dp(8),0,dp(8));sw.setChecked(checked);
         sw.setOnCheckedChangeListener((b,v)->action.accept(v));
@@ -1974,7 +2003,9 @@ public final class MainActivity extends Activity {
         }else personalNote(list,"Les compétences sont des instructions Markdown appliquées aux demandes Texte et Code. Activez uniquement les instructions souhaitées.");
         LinearLayout saved=group(list,"plugins".equals(kind)?"Plugins personnalisés":"memory".equals(kind)?"Informations enregistrées":"Compétences enregistrées");
         try{
-            for(AssistantContext.Entry e:personal.list(kind)){
+            java.util.List<AssistantContext.Entry> entries=personal.list(kind);
+            if(entries.isEmpty())personalNote(saved,"Aucun élément enregistré.");
+            for(AssistantContext.Entry e:entries){
                 row(saved,"memory".equals(kind)?"memory":"skills".equals(kind)?"file":"plugin","plugins".equals(kind)?"/"+e.name:e.name,e.enabled?"Activé · "+e.content:"Désactivé",()->{dialog.dismiss();editPersonal(kind,e);});
             }
         }catch(Exception e){personalNote(list,e.getMessage());}
@@ -2086,7 +2117,7 @@ public final class MainActivity extends Activity {
         if(am!=null){
             android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
             am.getMemoryInfo(info);
-            row(measured,"memory","RAM système disponible",String.format(java.util.Locale.FRANCE,"%.2f Gio / %.2f Gio",info.availMem/1073741824.0,info.totalMem/1073741824.0),null);
+            row(measured,"ram","RAM système disponible",String.format(java.util.Locale.FRANCE,"%.2f Gio / %.2f Gio",info.availMem/1073741824.0,info.totalMem/1073741824.0),null);
         }
         row(measured,"cpu","Calcul CPU local",policy.threads+" thread(s) · contexte 2048 tokens",null);
         row(measured,"bolt","Cache de modèles",policy.cacheMs==0?"Désactivé":("Au plus "+(policy.cacheMs/1000)+" s après le calcul, si la RAM le permet"),null);
@@ -2192,7 +2223,7 @@ public final class MainActivity extends Activity {
         updateSettingsStatus=MobileChrome.caption(this,updateStatus(bannerVersion()),13);
         updateSettingsStatus.setPadding(dp(16),dp(10),dp(16),dp(8));app.addView(updateSettingsStatus);
         row(actions,"refresh","Rechercher une mise à jour","Vérifier la dernière release",()->checkForUpdate());
-        updateOfferRow=MobileChrome.row(this,"update","Afficher la bannière","Ouvrir la mise à jour disponible",()->{
+        updateOfferRow=MobileChrome.row(this,"update",MobileChrome.TONE_APP,"Afficher la bannière","Ouvrir la mise à jour disponible",()->{
             getPreferences(0).edit().remove("dismissed-update").apply();refreshUpdateBanner();dialog.dismiss();
         });
         actions.addView(updateOfferRow,new LinearLayout.LayoutParams(-1,-2));
