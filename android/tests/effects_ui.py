@@ -366,7 +366,8 @@ def camera():
     assert private("sh","-c","find cache -name 'capture-*' | wc -l").strip()==before,"Photo temporaire conservée après annulation"
     passed("appareil photo ouvert par Claude, annulation sans fichier restant")
 
-def speech(archive,recording):
+def speech():
+    archive,recording=sys.argv[2:4]
     fresh();sheet("Audio et vidéo");find(lambda t:t.casefold()=="importer le modèle")
     push("vosk-essai.zip",Path(archive).read_bytes());push("voix-essai.wav",Path(recording).read_bytes())
     tap(lambda t:t.casefold()=="importer le modèle");pick("vosk-essai.zip")
@@ -404,7 +405,7 @@ def export():
     model=next(e for _,e in nodes() if e.get("content-desc")=="Modèles locaux")
     if MODEL+" ▾" not in [t for t,_ in nodes()]:tap(model);tap(MODEL);find(MODEL+" ▾")
     tap(next(e for _,e in nodes() if e.get("content-desc")=="Modèles locaux"));tap("Tester hors ligne")
-    find("Exporter la création",timeout=300)
+    find(lambda t:t.startswith("Création enregistrée"),timeout=300)
     source=read_private(private("find","files/creations","-name","creation.png").split()[0])
     tap(scroll_find("Exporter la création"))
     end=time.monotonic()+40;done=False
@@ -465,7 +466,7 @@ if __name__=="__main__":
     sys.excepthook=failure
     prepare(sys.argv[1])
     steps=[attachments_layout,tools,memory_and_skills,performance,appearance,messages,webui,files,camera]
-    if len(sys.argv)>3:steps.append(lambda:speech(*sys.argv[2:4]))
+    if len(sys.argv)>3:steps.append(speech)
     steps+=[model_files,export,updates_and_privacy]
     failed=[]
     for step in steps:
@@ -474,7 +475,7 @@ if __name__=="__main__":
         except Exception:
             # Report every independent problem in a single emulator run.
             import traceback
-            name=getattr(step,"__name__","speech");failed.append(name)
+            name=step.__name__;failed.append(name)
             traceback.print_exc()
             print("ÉCHEC effet :",name,flush=True)
             try:
@@ -483,6 +484,6 @@ if __name__=="__main__":
                 print("DIAGNOSTIC journal :",adb("logcat","-d","-s","ClaudeNative:D","AndroidRuntime:E")[-1500:],flush=True)
                 adb("shell","am","force-stop",PKG);adb("shell","am","start","-W","-n",PKG+"/.MainActivity");time.sleep(3)
             except Exception as error:print("Diagnostic indisponible",error,flush=True)
-        print(f"DURÉE {getattr(step,'__name__','speech')} {time.monotonic()-started:.0f} s",flush=True)
+        print(f"DURÉE {step.__name__} {time.monotonic()-started:.0f} s",flush=True)
     subprocess.run(["adb","uninstall",PKG],capture_output=True)
     assert not failed,"Effets non prouvés : "+", ".join(failed)
